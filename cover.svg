@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1200" height="600">
+<defs>
+<radialGradient id="glow" cx="50%" cy="58%" r="55%"><stop offset="0" stop-color="#7a2a2a" stop-opacity=".9"/><stop offset=".5" stop-color="#2a1830" stop-opacity=".6"/><stop offset="1" stop-color="#0d0f14" stop-opacity="0"/></radialGradient>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#07080d"/><stop offset="1" stop-color="#1a1220"/></linearGradient>
+</defs>
+<rect width="1200" height="600" fill="url(#sky)"/>
+<rect width="1200" height="600" fill="url(#glow)"/>
+<g fill="#e8e2d0">
+<circle cx="90" cy="70" r="2"/><circle cx="210" cy="140" r="1.5"/><circle cx="330" cy="50" r="2"/><circle cx="450" cy="110" r="1.5"/><circle cx="560" cy="40" r="2"/><circle cx="700" cy="90" r="1.5"/><circle cx="820" cy="55" r="2"/><circle cx="940" cy="130" r="1.5"/><circle cx="1060" cy="60" r="2"/><circle cx="1150" cy="150" r="1.5"/><circle cx="150" cy="240" r="1.5"/><circle cx="1110" cy="260" r="2"/><circle cx="260" cy="300" r="1.5"/><circle cx="980" cy="320" r="1.5"/>
+</g>
+<circle cx="980" cy="120" r="52" fill="#2a2233"/><circle cx="965" cy="108" r="52" fill="#0b0c12"/>
+<g transform="translate(600,330)">
+<path d="M-120,200 L-100,-40 L-70,-20 L-70,-140 L-30,-100 L0,-200 L30,-100 L70,-140 L70,-20 L100,-40 L120,200 Z" fill="#14161f" stroke="#e0b75a" stroke-width="4"/>
+<path d="M-60,200 L-50,40 L50,40 L60,200 Z" fill="#0b0c12" stroke="#7a6a3a" stroke-width="2"/>
+<path d="M-50,-70 L-35,-110 L-18,-80 L0,-120 L18,-80 L35,-110 L50,-70 Z" fill="none" stroke="#e0b75a" stroke-width="3" stroke-dasharray="6 5"/>
+</g>
+<path d="M0,600 L0,500 L120,470 L230,505 L360,460 L470,500 L600,480 L730,500 L840,455 L970,500 L1090,470 L1200,495 L1200,600 Z" fill="#0b0c12"/>
+<g stroke="#e0b75a" stroke-width="5" fill="#1f6f73">
+<g transform="translate(250,500)"><polygon points="0,-34 10,-11 34,-11 15,4 22,28 0,14 -22,28 -15,4 -34,-11 -10,-11"/></g>
+<g transform="translate(340,520)"><polygon points="0,-30 26,0 0,30 -26,0"/></g>
+<g transform="translate(170,525)"><polygon points="30,0 15,26 -15,26 -30,0 -15,-26 15,-26"/></g>
+</g>
+<g stroke="#f08c7f" stroke-width="5" fill="#8e2a2e">
+<g transform="translate(930,500)"><polygon points="28,0 20,20 0,28 -20,20 -28,0 -20,-20 0,-28 20,-20" transform="scale(1.2)"/></g>
+<g transform="translate(850,525)"><rect x="-22" y="-22" width="44" height="44" rx="4"/></g>
+<g transform="translate(1020,525)"><circle r="24"/></g>
+</g>
+<text x="600" y="95" text-anchor="middle" font-family="Georgia,serif" font-size="64" font-weight="700" letter-spacing="8" fill="#e0b75a">THE HOLLOW THRONE</text>
+</svg>

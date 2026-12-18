@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Hollow Throne</title>
+<meta name="claude:search" content="The Hollow Throne is a solo browser strategy game set in a made-up far-future empire. You lead a small warband in short grid battles, then bargain for allies and schemes between fights, to hold the strongest claim to the throne after six rounds. It looks dark and gothic, with simple drawn tokens. Think tactical skirmish plus deck-style engine building and court intrigue.">
+<style>
+:root{--bg:#0d0f14;--panel:#171b25;--panel2:#1f2430;--ink:#ece6d6;--mute:#9aa1b2;--gold:#e0b75a;--crim:#d2493d;--teal:#3fb0a8;--line:#2d3342}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:16px;line-height:1.4}
+body{min-height:100vh;padding:12px 12px 40px}
+#app{max-width:640px;margin:0 auto}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;letter-spacing:.04em;margin:0 0 .4em}
+h1{font-size:2rem;color:var(--gold);text-transform:uppercase}
+h2{font-size:1.3rem;color:var(--gold)}
+h3{font-size:1.05rem}
+p{margin:.4em 0}
+.mute{color:var(--mute)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
+button{font:inherit;color:var(--ink);background:var(--panel2);border:1px solid #444c60;border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--gold)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--gold);color:#1a1405;border-color:var(--gold);font-weight:700}
+button.danger{border-color:var(--crim);color:#f0b5ad}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grow{flex:1 1 auto}
+.hud{display:grid;gap:4px;font-size:.9rem}
+.hudtop{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:600}
+.bar{display:grid;grid-template-columns:92px 1fr 28px;gap:8px;align-items:center}
+.track{height:10px;background:#0a0c11;border-radius:6px;overflow:hidden;border:1px solid var(--line)}
+.fill{height:100%}
+.cards{display:grid;gap:10px}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
+.card .cost{float:right;color:var(--gold);font-weight:700}
+svg.board{width:100%;height:auto;display:block;border-radius:8px;background:#0a0c11;touch-action:manipulation}
+.tile{cursor:pointer}
+.log{font-size:.88rem;color:#cfc9b8;margin:0;padding-left:1.1em}
+.log li{margin:2px 0}
+.pip{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:3px;background:var(--crim)}
+.pip.off{background:#3a2a2c}
+.pip.pl{background:var(--teal)}
+.pip.pl.off{background:#223b3a}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:.8rem;margin:2px 4px 2px 0;color:var(--mute)}
+.big{font-size:1.15rem}
+.win{color:var(--gold)}
+.lose{color:#f0b5ad}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+// ---------- data ----------
+const W=7,H=6,C=60,ROUNDS=6;
+const DELAY=(typeof window.__DELAY==="number")?window.__DELAY:450;
+const KIND={
+  captain:{name:"Captain",hp:6,mv:2,rng:1,dice:3,hit:4,arm:1,ch:"C",shape:"star"},
+  lancer:{name:"Void Lancer",hp:3,mv:2,rng:3,dice:2,hit:4,arm:0,ch:"L",shape:"diamond"},
+  guard:{name:"Aegis Guard",hp:4,mv:2,rng:1,dice:2,hit:4,arm:1,ch:"G",shape:"hex"},
+  stalker:{name:"Veil Stalker",hp:2,mv:3,rng:1,dice:3,hit:4,arm:0,ch:"S",shape:"tri"},
+  raider:{name:"Raider",hp:3,mv:2,rng:1,dice:2,hit:4,arm:0,ch:"R",shape:"circle"},
+  gunner:{name:"Gunner",hp:2,mv:2,rng:3,dice:2,hit:4,arm:0,ch:"X",shape:"diamond"},
+  brute:{name:"Brute",hp:5,mv:2,rng:1,dice:3,hit:5,arm:1,ch:"B",shape:"square"},
+  warlord:{name:"Warlord",hp:5,mv:2,rng:2,dice:3,hit:4,arm:0,ch:"W",shape:"oct"}
+};
+const HOUSES=[
+  {id:"vael",name:"House Vael",claim:5,trait:"Gunners hang back and shoot.",mix:["gunner","raider","gunner","raider","gunner"]},
+  {id:"korr",name:"House Korr",claim:5,trait:"Iron brutes crash into your line.",mix:["brute","raider","brute","raider","brute"]},
+  {id:"seren",name:"House Seren",claim:4,trait:"Fast, fragile stalkers strike first.",mix:["stalker","gunner","stalker","raider","stalker"]}
+];
+const POOL=[
+  {id:"r_lancer",type:"recruit",kind:"lancer",name:"Recruit: Void Lancer",cost:3,desc:"A long-range sharpshooter joins your warband."},
+  {id:"r_guard",type:"recruit",kind:"guard",name:"Recruit: Aegis Guard",cost:3,desc:"A shielded bodyguard. Armor 1 turns away a hit."},
+  {id:"r_stalker",type:"recruit",kind:"stalker",name:"Recruit: Veil Stalker",cost:3,desc:"Fast and deadly, but only 2 health."},
+  {id:"p_banner",type:"perk",perk:"banner",name:"Banner of Ash",cost:4,desc:"Your Captain rolls 1 extra die in every fight. Stacks."},
+  {id:"p_medics",type:"perk",perk:"medics",name:"Field Medics",cost:3,desc:"Every survivor heals 1 extra health after each battle. Stacks."},
+  {id:"p_spies",type:"perk",perk:"spies",name:"Whisper Network",cost:3,desc:"Gain 1 extra Favor after every battle. Stacks."},
+  {id:"p_optics",type:"perk",perk:"optics",name:"Longshot Optics",cost:3,desc:"Your Void Lancers gain +1 range. Stacks."},
+  {id:"p_tithe",type:"perk",perk:"tithe",name:"Blood Tithe",cost:3,desc:"Gain 1 Favor for every enemy you defeat. Stacks."},
+  {id:"s_alliance",type:"scheme",name:"Forge an Alliance",cost:3,desc:"Court a minor house. Your Claim rises by 2.",fx:"alliance"},
+  {id:"s_poison",type:"scheme",name:"Poison the Council",cost:3,desc:"Your agents sink the strongest rival. Their Claim falls by 2.",fx:"poison"},
+  {id:"s_rumor",type:"scheme",name:"Spread a Rumor",cost:2,desc:"Next battle, the enemy brings 1 fewer soldier.",fx:"rumor"},
+  {id:"s_surgeons",type:"scheme",name:"Hire Surgeons",cost:2,desc:"Heal every unit in your warband to full health.",fx:"heal"}
+];
+const MAX_ROSTER=6, MAX_PERK=2;
+
+// ---------- state ----------
+let uid=1;
+let S=null, busy=false;
+function fresh(){
+  return {phase:"title",round:1,favor:2,claim:3,
+    rivals:HOUSES.map(h=>({id:h.id,name:h.name,claim:h.claim,trait:h.trait,mix:h.mix})),
+    roster:[{kind:"captain",hp:6,max:6},{kind:"lancer",hp:3,max:3},{kind:"guard",hp:4,max:4}],
+    perks:{banner:0,medics:0,spies:0,optics:0,tithe:0},
+    offers:[],rumor:false,battle:null,
+    stats:{won:0,lost:0,retreats:0,fallen:0},ending:null,note:""};
+}
+const $=s=>document.querySelector(s);
+const rnd=n=>Math.floor(Math.random()*n);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const dist=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
+const key=(x,y)=>x+","+y;
+function stats(u){
+  const k=KIND[u.kind];let dice=k.dice,rng=k.rng;
+  if(u.side==="p"){
+    if(u.kind==="captain")dice+=S.perks.banner;
+    if(u.kind==="lancer")rng+=S.perks.optics;
+  }
+  return {...k,dice,rng};
+}
+function uname(u){
+  if(u.side==="p")return KIND[u.kind].name;
+  const h=S.rivals[S.battle.house].name.replace("House ","");
+  return h+" "+KIND[u.kind].name;
+}
+function blog(t){const B=S.battle;B.log.unshift(t);if(B.log.length>40)B.log.pop();}
+
+// ---------- battle ----------
+function startBattle(hi){
+  const house=S.rivals[hi];
+  const obst=[],caches=[],used=new Set();
+  const free=()=>{let x,y;do{x=2+rnd(3);y=rnd(H);}while(used.has(key(x,y)));used.add(key(x,y));return {x,y};};
+  for(let i=0;i<5;i++)obst.push(free());
+  for(let i=0;i<2;i++)caches.push(free());
+  const pp=[[0,2],[0,3],[1,2],[1,3],[0,1],[0,4]];
+  const units=S.roster.map((r,i)=>({id:"u"+(uid++),kind:r.kind,side:"p",hp:r.hp,max:r.max,x:pp[i][0],y:pp[i][1],moved:false,acted:false}));
+  let n=Math.min(5,2+Math.floor((house.claim-3)/3));
+  if(S.rumor){n=Math.max(1,n-1);}
+  const ep=[[5,3],[5,2],[6,3],[5,1],[6,1],[5,4]];
+  units.push({id:"u"+(uid++),kind:"warlord",side:"e",hp:5,max:5,x:6,y:2,moved:false,acted:false});
+  for(let i=0;i<n;i++){const k=house.mix[i];units.push({id:"u"+(uid++),kind:k,side:"e",hp:KIND[k].hp,max:KIND[k].hp,x:ep[i][0],y:ep[i][1],moved:false,acted:false});}
+  const rumorUsed=S.rumor;S.rumor=false;
+  S.battle={house:hi,units,obstacles:obst,caches,turn:1,sel:null,look:null,loot:0,kills:0,log:[],over:null};
+  blog("Battle begins against "+house.name+(rumorUsed?" (rumors thinned their ranks).":"."));
+  S.phase="battle";
+}
+function reach(u){
+  const B=S.battle,out=[],seen={};
+  const occ=new Set(B.units.map(v=>key(v.x,v.y)));B.obstacles.forEach(o=>occ.add(key(o.x,o.y)));
+  const q=[[u.x,u.y,0]];seen[key(u.x,u.y)]=1;const mv=stats(u).mv;
+  while(q.length){
+    const [x,y,d]=q.shift();if(d>0)out.push({x,y});if(d>=mv)continue;
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const nx=x+dx,ny=y+dy,k=key(nx,ny);
+      if(nx<0||ny<0||nx>=W||ny>=H||seen[k]||occ.has(k))continue;
+      seen[k]=1;q.push([nx,ny,d+1]);
+    }
+  }
+  return out;
+}
+function targetsOf(u){
+  const r=stats(u).rng;
+  return S.battle.units.filter(v=>v.side!==u.side&&dist(u,v)<=r);
+}
+function attack(a,d){
+  const B=S.battle,s=stats(a),ds=stats(d),rolls=[];let hits=0;
+  for(let i=0;i<s.dice;i++){const r=1+rnd(6);rolls.push(r);if(r>=s.hit)hits++;}
+  const dmg=Math.max(0,hits-ds.arm);
+  d.hp-=dmg;
+  blog(uname(a)+" rolls ["+rolls.join(" ")+"] needing "+s.hit+"+: "+hits+" hit"+(hits===1?"":"s")+(ds.arm?", armor "+ds.arm:"")+" = "+dmg+" damage to "+uname(d)+".");
+  if(d.hp<=0){
+    blog(uname(d)+" falls.");
+    B.units=B.units.filter(v=>v!==d);
+    if(d.side==="e")B.kills++;else S.stats.fallen++;
+  }
+}
+function checkEnd(){
+  const B=S.battle;
+  if(B.over)return true;
+  if(!B.units.some(u=>u.kind==="captain"&&u.side==="p")){endGameOver();return true;}
+  const en=B.units.filter(u=>u.side==="e");
+  if(!en.some(u=>u.kind==="warlord")||en.length===0){winBattle();return true;}
+  return false;
+}
+function afterBattle(survivors){
+  const heal=1+S.perks.medics;
+  S.roster=survivors.map(u=>({kind:u.kind,max:u.max,hp:Math.min(u.max,u.hp+heal)}));
+}
+function bumpUnwatched(hi,amt){S.rivals.forEach((r,i)=>{if(i!==hi)r.claim+=amt;});}
+function winBattle(){
+  const B=S.battle,r=S.rivals[B.house];
+  B.over="win";
+  const gain=2+S.perks.spies+B.kills*S.perks.tithe+B.loot;
+  S.favor+=gain;S.claim+=2;r.claim=Math.max(0,r.claim-2);
+  bumpUnwatched(B.house,2);
+  afterBattle(B.units.filter(u=>u.side==="p"));
+  S.stats.won++;
+  S.note="Victory over "+r.name+". Their warlord is broken. You earn "+gain+" Favor and +2 Claim; "+r.name+" loses 2 Claim. The houses you ignored gained 2 each.";
+  endBattleFlow();
+}
+function retreat(){
+  const B=S.battle;if(!B||B.over||busy)return;
+  B.over="retreat";
+  const r=S.rivals[B.house];
+  S.claim=Math.max(0,S.claim-1);r.claim+=1;bumpUnwatched(B.house,2);
+  S.favor+=B.loot;
+  afterBattle(B.units.filter(u=>u.side==="p"));
+  S.stats.retreats++;
+  S.note="You pulled back. You lose 1 Claim and "+r.name+" gains 1. The houses you ignored gained 2 each."+(B.loot?" You kept "+B.loot+" Favor of salvage.":"");
+  endBattleFlow();
+}
+function endBattleFlow(){
+  S.phase="aftermath";render();
+}
+function endGameOver(){
+  S.battle.over="dead";
+  S.ending={kind:"fallen"};
+  S.phase="end";
+}
+function makeOffers(){
+  const pool=POOL.filter(o=>{
+    if(o.type==="recruit"&&S.roster.length>=MAX_ROSTER)return false;
+    if(o.type==="perk"&&S.perks[o.perk]>=MAX_PERK)return false;
+    return true;
+  });
+  const out=[];
+  while(out.length<4&&pool.length){out.push(pool.splice(rnd(pool.length),1)[0]);}
+  S.offers=out.map(o=>({...o,sold:false}));
+}
+function buy(id){
+  const o=S.offers.find(x=>x.id===id);if(!o||o.sold||S.favor<o.cost)return;
+  S.favor-=o.cost;o.sold=true;
+  if(o.type==="recruit")S.roster.push({kind:o.kind,hp:KIND[o.kind].hp,max:KIND[o.kind].hp});
+  if(o.type==="perk")S.perks[o.perk]++;
+  if(o.fx==="alliance")S.claim+=2;
+  if(o.fx==="poison"){let m=0;S.rivals.forEach((r,i)=>{if(r.claim>S.rivals[m].claim)m=i;});S.rivals[m].claim=Math.max(0,S.rivals[m].claim-2);}
+  if(o.fx==="rumor")S.rumor=true;
+  if(o.fx==="heal")S.roster.forEach(r=>r.hp=r.max);
+}
+
+// player actions
+function onTile(x,y){
+  if(busy||S.phase!=="battle")return;
+  const B=S.battle;if(B.over)return;
+  const here=B.units.find(u=>u.x===x&&u.y===y);
+  const sel=B.units.find(u=>u.id===B.sel);
+  if(here){
+    if(here.side==="p"){B.sel=here.id;B.look=null;}
+    else if(sel&&!sel.acted&&targetsOf(sel).includes(here)){
+      attack(sel,here);sel.acted=true;sel.moved=true;B.sel=null;
+      if(checkEnd()){render();return;}
+    }else{B.look=here.id;}
+    render();return;
+  }
+  if(B.obstacles.some(o=>o.x===x&&o.y===y)){render();return;}
+  if(sel&&!sel.moved&&!sel.acted&&reach(sel).some(t=>t.x===x&&t.y===y)){
+    sel.x=x;sel.y=y;sel.moved=true;
+    const ci=B.caches.findIndex(c=>c.x===x&&c.y===y);
+    if(ci>=0){
+      B.caches.splice(ci,1);B.loot+=2;
+      const d=1+rnd(6);
+      if(d===1){
+        const spots=[[6,0],[6,5],[5,0],[5,5],[6,4],[6,1]].filter(p=>!B.units.some(u=>u.x===p[0]&&u.y===p[1]));
+        if(spots.length){
+          const k=S.rivals[B.house].mix[0]==="brute"?"brute":"raider";
+          B.units.push({id:"u"+(uid++),kind:k,side:"e",hp:KIND[k].hp,max:KIND[k].hp,x:spots[0][0],y:spots[0][1],moved:false,acted:false});
+          blog("Salvage cache opened (+2 Favor). Rolled a 1: ALARM! A "+KIND[k].name+" arrives.");
+        }else blog("Salvage cache opened (+2 Favor). Rolled a 1, but the alarm fizzles.");
+      }else blog("Salvage cache opened (+2 Favor). Rolled a "+d+": quiet.");
+    }
+  }
+  render();
+}
+function skipUnit(){
+  const B=S.battle,u=B.units.find(v=>v.id===B.sel);
+  if(u){u.acted=true;u.moved=true;B.sel=null;}render();
+}
+function enemyAct(e){
+  const B=S.battle,s=stats(e);
+  let tg=targetsOf(e);
+  const players=B.units.filter(u=>u.side==="p");
+  if(!players.length)return;
+  if(!tg.length){
+    const tiles=[{x:e.x,y:e.y},...reach(e)];
+    let best=null,bs=1e9;
+    for(const t of tiles){
+      const dn=Math.min(...players.map(p=>dist(t,p)));
+      let sc;
+      if(dn<=s.rng)sc=-100+(s.rng>1?(s.rng-dn):0);
+      else sc=dn;
+      sc+=Math.random()*0.01;
+      if(sc<bs){bs=sc;best=t;}
+    }
+    if(best&&(best.x!==e.x||best.y!==e.y)){e.x=best.x;e.y=best.y;blog(uname(e)+" advances.");}
+    tg=targetsOf(e);
+  }
+  if(tg.length){
+    tg.sort((a,b)=>(a.hp-b.hp)||((b.kind==="captain")-(a.kind==="captain")));
+    attack(e,tg[0]);
+  }
+}
+async function endTurn(){
+  if(busy||S.phase!=="battle")return;
+  const B=S.battle;if(B.over)return;
+  busy=true;B.sel=null;B.look=null;render();
+  const list=B.units.filter(u=>u.side==="e");
+  for(const e of list){
+    if(!B.units.includes(e))continue;
+    await sleep(DELAY);
+    enemyAct(e);
+    if(checkEnd()){busy=false;render();return;}
+    render();
+  }
+  B.turn++;B.units.forEach(u=>{u.moved=false;u.acted=false;});
+  blog("Turn "+B.turn+" begins.");
+  busy=false;render();
+}
+
+// ---------- drawing ----------
+function poly(n,r,rot){let p=[];for(let i=0;i<n;i++){const a=rot+i*2*Math.PI/n;p.push((Math.cos(a)*r).toFixed(1)+","+(Math.sin(a)*r).toFixed(1));}return p.join(" ");}
+function star(r){let p=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,rr=i%2?r*0.5:r;p.push((Math.cos(a)*rr).toFixed(1)+","+(Math.sin(a)*rr).toFixed(1));}return p.join(" ");}
+function shape(k){
+  switch(KIND[k].shape){
+    case "star":return `<polygon points="${star(22)}"/>`;
+    case "diamond":return `<polygon points="${poly(4,21,0)}"/>`;
+    case "hex":return `<polygon points="${poly(6,20,0)}"/>`;
+    case "tri":return `<polygon points="${poly(3,22,-Math.PI/2)}"/>`;
+    case "square":return `<rect x="-16" y="-16" width="32" height="32" rx="3"/>`;
+    case "oct":return `<polygon points="${poly(8,22,Math.PI/8)}"/>`;
+    default:return `<circle r="17"/>`;
+  }
+}
+function unitSvg(u,B){
+  const cx=u.x*C+C/2,cy=u.y*C+C/2-3,pl=u.side==="p";
+  const fill=pl?"#1f6f73":"#8e2a2e",stroke=pl?"#e0b75a":"#f08c7f";
+  const dim=pl&&u.acted?0.45:1;
+  let pips="";const w=Math.min(u.max,6)*7;
+  for(let i=0;i<u.max;i++){pips+=`<rect x="${(-w/2+i*7).toFixed(1)}" y="23" width="5" height="5" fill="${i<u.hp?(pl?"#3fb0a8":"#d2493d"):"#2a2f3b"}"/>`;}
+  const ring=B.sel===u.id?`<circle r="27" fill="none" stroke="#fff" stroke-width="2.5" stroke-dasharray="5 4"/>`:"";
+  return `<g transform="translate(${cx},${cy})" opacity="${dim}" pointer-events="none">${ring}<g fill="${fill}" stroke="${stroke}" stroke-width="2.5">${shape(u.kind)}</g><text y="6" text-anchor="middle" font-size="17" font-weight="700" fill="#fff" font-family="Georgia,serif">${KIND[u.kind].ch}</text>${pips}</g>`;
+}
+function boardSvg(){
+  const B=S.battle;
+  const sel=B.units.find(u=>u.id===B.sel);
+  const mv=sel&&sel.side==="p"&&!sel.moved&&!sel.acted?reach(sel):[];
+  const tg=sel&&sel.side==="p"&&!sel.acted?targetsOf(sel):[];
+  const mvs=new Set(mv.map(t=>key(t.x,t.y)));
+  let s=`<svg class="board" viewBox="0 0 ${W*C} ${H*C}" role="group" aria-label="Battle board">`;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const k=key(x,y);
+    const ob=B.obstacles.some(o=>o.x===x&&o.y===y);
+    const ca=B.caches.some(o=>o.x===x&&o.y===y);
+    const un=B.units.find(u=>u.x===x&&u.y===y);
+    const base=(x+y)%2?"#141822":"#171c27";
+    let label="Empty tile";
+    if(ob)label="Ruins, blocked";else if(ca)label="Salvage cache";
+    if(un)label=uname(un)+", "+un.hp+" of "+un.max+" health"+(un.side==="p"?", yours":", enemy");
+    if(mvs.has(k))label+=", can move here";
+    if(un&&tg.includes(un))label+=", can attack";
+    s+=`<g class="tile" role="button" tabindex="0" aria-label="${label}" data-act="tile" data-x="${x}" data-y="${y}">`;
+    s+=`<rect x="${x*C}" y="${y*C}" width="${C}" height="${C}" fill="${base}" stroke="#262c3a" stroke-width="1"/>`;
+    if(ob)s+=`<g transform="translate(${x*C+C/2},${y*C+C/2})" pointer-events="none"><polygon points="-20,16 -14,-14 -4,-4 6,-20 20,16" fill="#3a3f4d" stroke="#5b6275" stroke-width="2"/></g>`;
+    if(ca&&!un)s+=`<g transform="translate(${x*C+C/2},${y*C+C/2})" pointer-events="none"><polygon points="${poly(6,17,0)}" fill="#4b3a12" stroke="#e0b75a" stroke-width="2"/><polygon points="${poly(4,7,0)}" fill="#e0b75a"/></g>`;
+    if(mvs.has(k))s+=`<rect x="${x*C+3}" y="${y*C+3}" width="${C-6}" height="${C-6}" rx="6" fill="rgba(63,176,168,.28)" stroke="#3fb0a8" stroke-width="2" pointer-events="none"/>`;
+    if(un&&tg.includes(un))s+=`<rect x="${x*C+2}" y="${y*C+2}" width="${C-4}" height="${C-4}" rx="6" fill="rgba(210,73,61,.25)" stroke="#ff6a5c" stroke-width="3" pointer-events="none"/>`;
+    s+=`</g>`;
+  }
+  B.units.forEach(u=>{s+=unitSvg(u,B);});
+  s+=`</svg>`;
+  return s;
+}
+function pips(u){let h="";const pl=u.side==="p";for(let i=0;i<u.max;i++)h+=`<span class="pip ${pl?"pl":""} ${i<u.hp?"":"off"}"></span>`;return h;}
+
+function hud(){
+  const all=[{n:"You",c:S.claim,col:"var(--gold)"},...S.rivals.map(r=>({n:r.name,c:r.claim,col:"var(--crim)"}))];
+  const max=Math.max(12,...all.map(a=>a.c));
+  return `<div class="panel hud"><div class="hudtop"><span>Round ${Math.min(S.round,ROUNDS)} of ${ROUNDS}</span><span>Favor: ${S.favor}</span><span>Warband: ${S.roster.length}</span></div>`+
+    all.map(a=>`<div class="bar"><span>${a.n}</span><div class="track"><div class="fill" style="width:${(a.c/max*100).toFixed(0)}%;background:${a.col}"></div></div><b>${a.c}</b></div>`).join("")+
+    `<div class="mute">Hold the highest Claim after round ${ROUNDS} to take the throne.</div></div>`;
+}
+
+// ---------- screens ----------
+function screenTitle(){
+  return `<div class="panel">
+  <h1>The Hollow Throne</h1>
+  <p class="big">The Emperor is dead and the star-lanes are burning. Three great houses want the crown. So do you.</p>
+  <h2>How to play</h2>
+  <p><b>1. Choose a rival</b> to strike. Houses you ignore plot and gain Claim.</p>
+  <p><b>2. Win the skirmish.</b> Move and attack with your units. Kill the enemy Warlord to win at once. Salvage caches give Favor, but may trip an alarm.</p>
+  <p><b>3. Bargain.</b> Spend Favor on allies, lasting upgrades, and schemes against your rivals.</p>
+  <p><b>4. After ${ROUNDS} rounds,</b> the council votes. Have the most Claim to be crowned. If your Captain falls, your banner falls with them.</p>
+  <div class="row"><button class="primary" data-act="start">Begin the war</button></div></div>`;
+}
+function screenCouncil(){
+  const cards=S.rivals.map((r,i)=>{
+    const n=Math.min(5,2+Math.floor((r.claim-3)/3))-(S.rumor?1:0);
+    return `<div class="card"><h3>${r.name} <span class="mute">Claim ${r.claim}</span></h3><p class="mute">${r.trait}</p><p>Expect a Warlord and ${Math.max(1,n)} soldier${Math.max(1,n)===1?"":"s"}.</p><button class="primary" data-act="fight" data-i="${i}">Strike ${r.name}</button></div>`;
+  }).join("");
+  return hud()+`<div class="panel"><h2>Round ${S.round}: Choose your target</h2><p class="mute">Win: +2 Claim for you, -2 for them. Every house you do not fight gains 2 Claim. ${S.rumor?"Your rumor will thin their ranks.":""}</p><div class="cards">${cards}</div></div>`;
+}
+function infoPanel(){
+  const B=S.battle;
+  const u=B.units.find(v=>v.id===(B.sel||B.look));
+  if(!u)return `<p class="mute">Tap one of your units (teal and gold) to select it.</p>`;
+  const s=stats(u);
+  let hint="";
+  if(u.side==="p"&&B.sel===u.id){
+    if(u.acted)hint="This unit is done for the turn.";
+    else if(!u.moved)hint="Tap a teal tile to move, or a red-ringed enemy to attack.";
+    else hint="Tap a red-ringed enemy to attack, or press Done.";
+  }
+  return `<div><b>${uname(u)}</b> ${pips(u)} <span class="mute">${u.hp}/${u.max}</span></div>
+  <div><span class="tag">Move ${s.mv}</span><span class="tag">Range ${s.rng}</span><span class="tag">${s.dice} dice, hit on ${s.hit}+</span>${s.arm?`<span class="tag">Armor ${s.arm}</span>`:""}</div>
+  <p class="mute">${hint}</p>`;
+}
+function screenBattle(){
+  const B=S.battle,r=S.rivals[B.house];
+  const sel=B.units.find(u=>u.id===B.sel);
+  const logs=B.log.slice(0,6).map(l=>`<li>${l}</li>`).join("");
+  return hud()+`<div class="panel"><div class="row"><h2 class="grow">${r.name}: Turn ${B.turn}</h2><span class="tag">${busy?"Enemy turn":"Your turn"}</span></div>
+  ${boardSvg()}
+  <div style="margin-top:8px">${infoPanel()}</div>
+  <div class="row" style="margin-top:8px">
+   <button data-act="skip" ${(!sel||sel.side!=="p"||sel.acted||busy)?"disabled":""}>Done with unit</button>
+   <button class="primary" data-act="end" ${busy?"disabled":""}>End turn</button>
+   <button class="danger" data-act="retreat" ${busy?"disabled":""}>Retreat</button>
+  </div>
+  <p class="mute" style="font-size:.85rem">Gold hexagons are salvage caches (+2 Favor, but a 1 on a die roll sounds the alarm). Grey ruins block movement.</p></div>
+  <div class="panel"><h3>Battle log</h3><ol class="log" style="list-style:none;padding:0">${logs}</ol></div>`;
+}
+function screenAftermath(){
+  return hud()+`<div class="panel"><h2>${S.battle.over==="win"?"Victory":"You withdrew"}</h2><p>${S.note}</p><div class="row"><button class="primary" data-act="bargain">Go to the bargaining table</button></div></div>`;
+}
+function screenBargain(){
+  const cards=S.offers.map(o=>{
+    const can=!o.sold&&S.favor>=o.cost;
+    return `<div class="card"><span class="cost">${o.sold?"Sold":o.cost+" Favor"}</span><h3>${o.name}</h3><p class="mute">${o.desc}</p><button data-act="buy" data-id="${o.id}" ${can?"":"disabled"}>${o.sold?"Done":(S.favor>=o.cost?"Buy":"Not enough Favor")}</button></div>`;
+  }).join("");
+  const ros=S.roster.map(r=>`<span class="tag">${KIND[r.kind].name} ${r.hp}/${r.max}</span>`).join("");
+  const pk=Object.entries(S.perks).filter(([k,v])=>v>0).map(([k,v])=>`<span class="tag">${{banner:"Banner of Ash",medics:"Field Medics",spies:"Whisper Network",optics:"Longshot Optics",tithe:"Blood Tithe"}[k]} x${v}</span>`).join("");
+  return hud()+`<div class="panel"><h2>The bargaining table</h2><p class="mute">Spend your Favor wisely. Unspent Favor carries over.</p><div class="cards">${cards}</div></div>
+  <div class="panel"><h3>Your warband</h3><div>${ros}</div>${pk?`<h3 style="margin-top:8px">Upgrades</h3><div>${pk}</div>`:""}
+  <div class="row" style="margin-top:10px"><button class="primary" data-act="next">${S.round>=ROUNDS?"Face the council vote":"March to round "+(S.round+1)}</button></div></div>`;
+}
+function standings(){
+  const rows=[{n:"You",c:S.claim},...S.rivals.map(r=>({n:r.name,c:r.claim}))].sort((a,b)=>b.c-a.c);
+  return rows;
+}
+function screenThrone(){
+  const rows=standings();
+  const top=rows[0],second=rows[1];
+  let res,cls;
+  if(top.n==="You"&&top.c>second.c){res="The council kneels. You are crowned ruler of the Hollow Throne.";cls="win";}
+  else if(top.n==="You"){res="A deadlock. The council names you Regent, never quite Emperor. The knives stay out.";cls="win";}
+  else {res=top.n+" takes the crown. You are exiled to the outer worlds.";cls="lose";}
+  return `<div class="panel"><h1>The Council Votes</h1>
+  <h2 class="${cls}">${res}</h2>
+  <p>${rows.map(r=>`<span class="tag">${r.n}: ${r.c}</span>`).join("")}</p>
+  <p class="mute">Battles won: ${S.stats.won}. Retreats: ${S.stats.retreats}. Soldiers lost: ${S.stats.fallen}.</p>
+  <div class="row"><button class="primary" data-act="again">Play again</button></div></div>`;
+}
+function screenFallen(){
+  return `<div class="panel"><h1>Your Banner Falls</h1><h2 class="lose">Your Captain is dead and your war is over.</h2><p class="mute">Battles won: ${S.stats.won}. Retreats: ${S.stats.retreats}.</p><div class="row"><button class="primary" data-act="again">Try again</button></div></div>`;
+}
+
+function render(){
+  const app=$("#app");let h="";
+  switch(S.phase){
+    case "title":h=screenTitle();break;
+    case "council":h=screenCouncil();break;
+    case "battle":h=screenBattle();break;
+    case "aftermath":h=screenAftermath();break;
+    case "bargain":h=screenBargain();break;
+    case "end":h=S.ending&&S.ending.kind==="fallen"?screenFallen():screenThrone();break;
+  }
+  app.innerHTML=h;
+  try{window.claude?.hot?.snapshot(()=>JSON.parse(JSON.stringify(S)));}catch(e){}
+}
+
+document.addEventListener("click",e=>{
+  const t=e.target.closest("[data-act]");if(!t||t.disabled)return;
+  const a=t.dataset.act;
+  if(a==="tile")return onTile(+t.dataset.x,+t.dataset.y);
+  if(a==="start"){S.phase="council";return render();}
+  if(a==="fight"){startBattle(+t.dataset.i);return render();}
+  if(a==="skip")return skipUnit();
+  if(a==="end")return endTurn();
+  if(a==="retreat")return retreat();
+  if(a==="bargain"){makeOffers();S.phase="bargain";return render();}
+  if(a==="buy"){buy(t.dataset.id);return render();}
+  if(a==="next"){
+    if(S.round>=ROUNDS){S.phase="end";S.ending={kind:"vote"};}
+    else{S.round++;S.phase="council";}
+    return render();
+  }
+  if(a==="again"){S=fresh();S.phase="council";return render();}
+});
+document.addEventListener("keydown",e=>{
+  if((e.key==="Enter"||e.key===" ")&&e.target.matches&&e.target.matches('g[data-act="tile"]')){
+    e.preventDefault();onTile(+e.target.dataset.x,+e.target.dataset.y);
+  }
+});
+function boot(saved){
+  S=(saved&&saved.phase)?saved:fresh();
+  busy=false;
+  if(S.battle&&S.phase==="battle"){S.battle.sel=null;}
+  render();
+  window.__S=()=>S;
+}
+if(window.claude?.hot?.ready)window.claude.hot.ready(d=>boot(d&&d.phase?d:null));else boot(null);
+</script>
+</body>
+</html>
