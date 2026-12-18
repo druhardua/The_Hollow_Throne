@@ -6,7 +6,7 @@ A solo strategy game for your phone or laptop. Lead a small warband through shor
 
 ## Play it
 
-Open `index.html` in any web browser, or visit the published page: (add your web address here)
+Open `index.html` in any web browser, or visit the published page: https://druhardua.github.io/The_Hollow_Throne/
 
 ## How to play
 
