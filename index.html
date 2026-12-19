@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Hollow Throne</title>
-<meta name="claude:search" content="The Hollow Throne is a solo browser strategy game set in a made-up far-future empire. You lead a small warband in short grid battles, then bargain for allies and schemes between fights, to hold the strongest claim to the throne after six rounds. It looks dark and gothic, with simple drawn tokens. Think tactical skirmish plus deck-style engine building and court intrigue.">
+<meta name="claude:search" content="The Hollow Throne is a solo browser strategy game set in a made-up far-future empire. Your homeworld has burned, and you lead the last of your house across a branching star map to found a new seat, spending supplies on every jump. Along the way you fight short grid battles, face story events and trade for allies at havens, ending in a final battle for the throne. It looks dark and gothic, with simple drawn tokens, like a roguelike map crossed with a tactical skirmish.">
 <style>
 :root{--bg:#0d0f14;--panel:#171b25;--panel2:#1f2430;--ink:#ece6d6;--mute:#9aa1b2;--gold:#e0b75a;--crim:#d2493d;--teal:#3fb0a8;--line:#2d3342}
 *{box-sizing:border-box}
@@ -18,6 +18,7 @@ h3{font-size:1.05rem}
 p{margin:.4em 0}
 .mute{color:var(--mute)}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
+.story{font-family:Georgia,serif;font-size:1.05rem;color:#e6dcc4}
 button{font:inherit;color:var(--ink);background:var(--panel2);border:1px solid #444c60;border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer}
 button:hover:not(:disabled){border-color:var(--gold)}
 button:disabled{opacity:.45;cursor:not-allowed}
@@ -25,26 +26,26 @@ button.primary{background:var(--gold);color:#1a1405;border-color:var(--gold);fon
 button.danger{border-color:var(--crim);color:#f0b5ad}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .grow{flex:1 1 auto}
-.hud{display:grid;gap:4px;font-size:.9rem}
 .hudtop{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:600}
-.bar{display:grid;grid-template-columns:92px 1fr 28px;gap:8px;align-items:center}
-.track{height:10px;background:#0a0c11;border-radius:6px;overflow:hidden;border:1px solid var(--line)}
-.fill{height:100%}
+.hudtop b{color:var(--gold)}
+.trail{position:relative;height:10px;background:#0a0c11;border:1px solid var(--line);border-radius:6px;margin:8px 0 2px}
+.trail i{position:absolute;top:0;bottom:0;left:0;background:linear-gradient(90deg,#3a2a2c,var(--gold));border-radius:6px}
+.ends{display:flex;justify-content:space-between;font-size:.8rem;color:var(--mute)}
+.warn{color:#ffb4a8;font-weight:600}
 .cards{display:grid;gap:10px}
 .card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
 .card .cost{float:right;color:var(--gold);font-weight:700}
-svg.board{width:100%;height:auto;display:block;border-radius:8px;background:#0a0c11;touch-action:manipulation}
-.tile{cursor:pointer}
-.log{font-size:.88rem;color:#cfc9b8;margin:0;padding-left:1.1em}
+svg.board,svg.map{width:100%;height:auto;display:block;border-radius:8px;background:#0a0c11;touch-action:manipulation}
+.tile,.node{cursor:pointer}
+.log{font-size:.88rem;color:#cfc9b8;margin:0;padding:0;list-style:none}
 .log li{margin:2px 0}
-.pip{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:3px;background:var(--crim)}
-.pip.off{background:#3a2a2c}
-.pip.pl{background:var(--teal)}
-.pip.pl.off{background:#223b3a}
 .tag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:.8rem;margin:2px 4px 2px 0;color:var(--mute)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.85rem;color:var(--mute);margin-top:8px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
 .big{font-size:1.15rem}
 .win{color:var(--gold)}
 .lose{color:#f0b5ad}
+.note{border-left:3px solid var(--gold);padding-left:10px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -53,7 +54,7 @@ svg.board{width:100%;height:auto;display:block;border-radius:8px;background:#0a0
 <script>
 "use strict";
 // ---------- data ----------
-const W=7,H=6,C=60,ROUNDS=6;
+const W=7,H=6,C=60,JUMPS=6,START_SUPPLIES=5,MAX_ROSTER=6,MAX_PERK=2;
 const DELAY=(typeof window.__DELAY==="number")?window.__DELAY:450;
 const KIND={
   captain:{name:"Captain",hp:6,mv:2,rng:1,dice:3,hit:4,arm:1,ch:"C",shape:"star"},
@@ -66,74 +67,189 @@ const KIND={
   warlord:{name:"Warlord",hp:5,mv:2,rng:2,dice:3,hit:4,arm:0,ch:"W",shape:"oct"}
 };
 const HOUSES=[
-  {id:"vael",name:"House Vael",claim:5,trait:"Gunners hang back and shoot.",mix:["gunner","raider","gunner","raider","gunner"]},
-  {id:"korr",name:"House Korr",claim:5,trait:"Iron brutes crash into your line.",mix:["brute","raider","brute","raider","brute"]},
-  {id:"seren",name:"House Seren",claim:4,trait:"Fast, fragile stalkers strike first.",mix:["stalker","gunner","stalker","raider","stalker"]}
+  {name:"House Vael",short:"Vael",trait:"Gunners who hang back and shoot.",mix:["gunner","raider","gunner","raider","gunner"]},
+  {name:"House Korr",short:"Korr",trait:"Iron brutes that crash into your line.",mix:["brute","raider","brute","raider","brute"]},
+  {name:"House Seren",short:"Seren",trait:"Fast, fragile stalkers that strike first.",mix:["stalker","gunner","stalker","raider","stalker"]}
 ];
+const USURPER={name:"The Usurper",short:"Usurper",trait:"Holds the Hollow Throne with a mixed guard.",mix:["brute","gunner","stalker","brute","gunner"]};
+const NODE={
+  start:{name:"Ashfall"},battle:{name:"Blockade"},ambush:{name:"Ambush"},
+  salvage:{name:"Wreckage"},haven:{name:"Haven"},throne:{name:"The Hollow Throne"}
+};
 const POOL=[
-  {id:"r_lancer",type:"recruit",kind:"lancer",name:"Recruit: Void Lancer",cost:3,desc:"A long-range sharpshooter joins your warband."},
-  {id:"r_guard",type:"recruit",kind:"guard",name:"Recruit: Aegis Guard",cost:3,desc:"A shielded bodyguard. Armor 1 turns away a hit."},
-  {id:"r_stalker",type:"recruit",kind:"stalker",name:"Recruit: Veil Stalker",cost:3,desc:"Fast and deadly, but only 2 health."},
+  {id:"r_lancer",type:"recruit",kind:"lancer",name:"Recruit: Void Lancer",cost:2,desc:"A long-range sharpshooter joins your warband."},
+  {id:"r_guard",type:"recruit",kind:"guard",name:"Recruit: Aegis Guard",cost:2,desc:"A shielded bodyguard. Armor 1 turns away a hit."},
+  {id:"r_stalker",type:"recruit",kind:"stalker",name:"Recruit: Veil Stalker",cost:2,desc:"Fast and deadly, but only 2 health."},
   {id:"p_banner",type:"perk",perk:"banner",name:"Banner of Ash",cost:4,desc:"Your Captain rolls 1 extra die in every fight. Stacks."},
-  {id:"p_medics",type:"perk",perk:"medics",name:"Field Medics",cost:3,desc:"Every survivor heals 1 extra health after each battle. Stacks."},
-  {id:"p_spies",type:"perk",perk:"spies",name:"Whisper Network",cost:3,desc:"Gain 1 extra Favor after every battle. Stacks."},
+  {id:"p_medics",type:"perk",perk:"medics",name:"Field Medics",cost:3,desc:"Survivors heal 1 extra health after each battle. Stacks."},
+  {id:"p_spies",type:"perk",perk:"spies",name:"Whisper Network",cost:3,desc:"Gain 1 extra Favor after every battle win. Stacks."},
   {id:"p_optics",type:"perk",perk:"optics",name:"Longshot Optics",cost:3,desc:"Your Void Lancers gain +1 range. Stacks."},
   {id:"p_tithe",type:"perk",perk:"tithe",name:"Blood Tithe",cost:3,desc:"Gain 1 Favor for every enemy you defeat. Stacks."},
-  {id:"s_alliance",type:"scheme",name:"Forge an Alliance",cost:3,desc:"Court a minor house. Your Claim rises by 2.",fx:"alliance"},
-  {id:"s_poison",type:"scheme",name:"Poison the Council",cost:3,desc:"Your agents sink the strongest rival. Their Claim falls by 2.",fx:"poison"},
-  {id:"s_rumor",type:"scheme",name:"Spread a Rumor",cost:2,desc:"Next battle, the enemy brings 1 fewer soldier.",fx:"rumor"},
+  {id:"s_rations",type:"scheme",name:"Buy Rations",cost:2,desc:"+3 Supplies for the march.",fx:"rations"},
+  {id:"s_rumor",type:"scheme",name:"Spread a Rumor",cost:2,desc:"Your next battle, the enemy brings 1 fewer soldier.",fx:"rumor"},
   {id:"s_surgeons",type:"scheme",name:"Hire Surgeons",cost:2,desc:"Heal every unit in your warband to full health.",fx:"heal"}
 ];
-const MAX_ROSTER=6, MAX_PERK=2;
+const PERKNAME={banner:"Banner of Ash",medics:"Field Medics",spies:"Whisper Network",optics:"Longshot Optics",tithe:"Blood Tithe"};
 
-// ---------- state ----------
-let uid=1;
-let S=null, busy=false;
-function fresh(){
-  return {phase:"title",round:1,favor:2,claim:3,
-    rivals:HOUSES.map(h=>({id:h.id,name:h.name,claim:h.claim,trait:h.trait,mix:h.mix})),
-    roster:[{kind:"captain",hp:6,max:6},{kind:"lancer",hp:3,max:3},{kind:"guard",hp:4,max:4}],
-    perks:{banner:0,medics:0,spies:0,optics:0,tithe:0},
-    offers:[],rumor:false,battle:null,
-    stats:{won:0,lost:0,retreats:0,fallen:0},ending:null,note:""};
-}
+// ---------- helpers ----------
+let uid=1,S=null,busy=false;
 const $=s=>document.querySelector(s);
 const rnd=n=>Math.floor(Math.random()*n);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const dist=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
 const key=(x,y)=>x+","+y;
+const mk=k=>({kind:k,hp:KIND[k].hp,max:KIND[k].hp});
+const d6=()=>1+rnd(6);
+
+function genMap(){
+  const cols=[[{type:"start"}]];
+  for(let c=1;c<JUMPS;c++){
+    const n=(c===1||c===JUMPS-1)?2:2+rnd(2),col=[];
+    for(let i=0;i<n;i++){
+      let t;const r=Math.random();
+      if(c===1)t=i===0?"battle":"salvage";
+      else t=r<.42?"battle":r<.66?"salvage":r<.82?"ambush":"haven";
+      col.push({type:t});
+    }
+    if(c===1&&Math.random()<.5)col.reverse();
+    if((c===3||c===JUMPS-1)&&!col.some(x=>x.type==="haven"))col[rnd(n)].type="haven";
+    if(c===2&&!col.some(x=>x.type==="battle"||x.type==="ambush"))col[0].type="battle";
+    cols.push(col);
+  }
+  cols.push([{type:"throne"}]);
+  cols.forEach((col,c)=>col.forEach((nd,i)=>{nd.c=c;nd.i=i;nd.y=(i+.5)/col.length;nd.links=[];nd.done=false;if(nd.type==="battle"||nd.type==="ambush")nd.house=rnd(3);}));
+  for(let c=0;c<cols.length-1;c++){
+    const a=cols[c],b=cols[c+1];
+    a.forEach(nd=>{
+      b.forEach(m=>{if(Math.abs(m.y-nd.y)<=.34)nd.links.push(m.i);});
+      if(!nd.links.length){let best=b[0];b.forEach(m=>{if(Math.abs(m.y-nd.y)<Math.abs(best.y-nd.y))best=m;});nd.links.push(best.i);}
+    });
+    b.forEach(m=>{
+      if(!a.some(nd=>nd.links.includes(m.i))){let best=a[0];a.forEach(nd=>{if(Math.abs(nd.y-m.y)<Math.abs(best.y-m.y))best=nd;});best.links.push(m.i);}
+    });
+  }
+  cols[0][0].done=true;
+  return cols;
+}
+function fresh(){
+  return {phase:"title",supplies:START_SUPPLIES,favor:2,
+    roster:[mk("captain"),mk("lancer"),mk("guard"),mk("stalker")],
+    perks:{banner:0,medics:0,spies:0,optics:0,tithe:0},
+    map:genMap(),pos:{c:0,i:0},path:[0],
+    offers:[],rumor:false,battle:null,event:null,usedEvents:[],
+    stats:{won:0,retreats:0,fallen:0,starved:0},ending:null,note:"",travelNote:""};
+}
 function stats(u){
-  const k=KIND[u.kind];let dice=k.dice,rng=k.rng;
+  const k=KIND[u.kind];let dice=k.dice,rng=k.rng,arm=k.arm+(u.bonusArm||0);
   if(u.side==="p"){
     if(u.kind==="captain")dice+=S.perks.banner;
     if(u.kind==="lancer")rng+=S.perks.optics;
   }
-  return {...k,dice,rng};
+  return {...k,dice,rng,arm};
 }
 function uname(u){
   if(u.side==="p")return KIND[u.kind].name;
-  const h=S.rivals[S.battle.house].name.replace("House ","");
-  return h+" "+KIND[u.kind].name;
+  if(u.kind==="warlord"&&S.battle.kind==="final")return "The Usurper";
+  return S.battle.short+" "+KIND[u.kind].name;
 }
 function blog(t){const B=S.battle;B.log.unshift(t);if(B.log.length>40)B.log.pop();}
 
+// ---------- the journey ----------
+function curNode(){return S.map[S.pos.c][S.pos.i];}
+function travel(i){
+  const cur=curNode();if(!cur.links.includes(i))return;
+  const nd=S.map[S.pos.c+1][i];
+  S.pos={c:nd.c,i};S.path.push(i);nd.done=true;
+  S.travelNote="";
+  if(S.supplies>0){S.supplies--;}
+  else{
+    S.roster.forEach(r=>r.hp--);
+    const lost=S.roster.filter(r=>r.hp<=0);
+    S.roster=S.roster.filter(r=>r.hp>0);S.stats.starved+=lost.length;
+    S.travelNote="Out of supplies. The warband goes hungry on the jump: every unit loses 1 health"+(lost.length?". Lost to hunger: "+lost.map(r=>KIND[r.kind].name).join(", "):"")+".";
+    if(!S.roster.some(r=>r.kind==="captain")){S.ending={kind:"starved"};S.phase="end";return;}
+  }
+  enterNode(nd);
+}
+function enterNode(nd){
+  if(nd.type==="battle"||nd.type==="ambush"){
+    const base=[0,2,2,2,3,3][nd.c]||3;
+    startBattle(HOUSES[nd.house],base+(nd.type==="ambush"?1:0),nd.type);
+  }else if(nd.type==="throne"){
+    startBattle(USURPER,3,"final");
+  }else if(nd.type==="salvage"){
+    let pool=EVENTS.map((e,i)=>i).filter(i=>!S.usedEvents.includes(i));
+    if(!pool.length){S.usedEvents=[];pool=EVENTS.map((e,i)=>i);}
+    const idx=pool[rnd(pool.length)];S.usedEvents.push(idx);
+    S.event={idx,result:null};S.phase="event";
+  }else if(nd.type==="haven"){
+    S.roster.forEach(r=>r.hp=Math.min(r.max,r.hp+2));
+    makeOffers();S.phase="haven";
+  }
+}
+function toMap(){S.travelNote="";S.note="";S.phase="map";}
+
+// ---------- events ----------
+function hurtRandom(dmg){
+  const pool=S.roster.filter(r=>r.kind!=="captain");
+  const t=pool.length?pool[rnd(pool.length)]:S.roster[0];
+  t.hp-=dmg;
+  if(t.kind==="captain"&&t.hp<1)t.hp=1;
+  if(t.hp<=0){S.roster=S.roster.filter(r=>r!==t);S.stats.fallen++;return "Your "+KIND[t.kind].name+" is lost.";}
+  return "Your "+KIND[t.kind].name+" takes "+dmg+" damage.";
+}
+const EVENTS=[
+  {title:"A derelict freighter",text:"A dead cargo ship drifts across the lane. Its hold might be full. It might be rigged.",
+   choices:[
+    {label:"Search the hold",note:"Roll a die. 3 or more: +3 Supplies. 1 or 2: a trap hurts one unit.",act:()=>{const d=d6();if(d>=3){S.supplies+=3;return "You rolled "+d+". The hold is full of rations: +3 Supplies.";}return "You rolled "+d+". A trap! "+hurtRandom(2);}},
+    {label:"Strip the hull safely",note:"+1 Supply, no risk.",act:()=>{S.supplies+=1;return "You take only what is easy to reach: +1 Supply.";}}]},
+  {title:"Refugees from Ashfall",text:"Survivors of your homeworld hail you. They escaped the fire too, and they are starving.",
+   choices:[
+    {label:"Share your stores",note:"-2 Supplies, +4 Favor. Word of your mercy spreads.",need:()=>S.supplies>=2,act:()=>{S.supplies-=2;S.favor+=4;return "They will remember this. +4 Favor.";}},
+    {label:"Take their fighters",note:"-1 Supply. A Veil Stalker joins your warband.",need:()=>S.supplies>=1&&S.roster.length<MAX_ROSTER,act:()=>{S.supplies-=1;S.roster.push(mk("stalker"));return "A Veil Stalker swears to your banner.";}},
+    {label:"Keep flying",note:"Nothing gained, nothing lost.",act:()=>"You leave them to the dark. No one speaks of it."}]},
+  {title:"An ion storm",text:"A storm of charged dust fills the lane ahead.",
+   choices:[
+    {label:"Push straight through",note:"Every unit loses 1 health (it can't kill anyone).",act:()=>{S.roster.forEach(r=>r.hp=Math.max(1,r.hp-1));return "The hull groans, but you make it through. Everyone is shaken.";}},
+    {label:"Go the long way around",note:"-2 Supplies.",need:()=>S.supplies>=2,act:()=>{S.supplies-=2;return "The detour costs you 2 Supplies.";}}]},
+  {title:"A forgotten armory",text:"A fortress-moon from the old empire still guards its vaults.",
+   choices:[
+    {label:"Take the old war banner",note:"Gain the Banner of Ash: your Captain rolls 1 extra die.",need:()=>S.perks.banner<MAX_PERK,act:()=>{S.perks.banner++;return "Your Captain lifts the Banner of Ash.";}},
+    {label:"Load the stores",note:"+2 Supplies.",act:()=>{S.supplies+=2;return "You fill the hold: +2 Supplies.";}}]},
+  {title:"A smuggler's beacon",text:"A smuggler offers to sell you rations, no questions asked.",
+   choices:[
+    {label:"Buy rations",note:"-3 Favor, +4 Supplies.",need:()=>S.favor>=3,act:()=>{S.favor-=3;S.supplies+=4;return "A fair trade, for once: +4 Supplies.";}},
+    {label:"Rob the smuggler",note:"Roll a die. 4 or more: +3 Supplies and +2 Favor. Otherwise a unit is hurt.",act:()=>{const d=d6();if(d>=4){S.supplies+=3;S.favor+=2;return "You rolled "+d+". The smuggler flees, leaving their cargo: +3 Supplies, +2 Favor.";}return "You rolled "+d+". They fight back. "+hurtRandom(2);}},
+    {label:"Wave them off",note:"Nothing happens.",act:()=>"The beacon fades behind you."}]},
+  {title:"A dying star-priest",text:"An old priest on a broken shrine offers a blessing to any who stop.",
+   choices:[
+    {label:"Accept the blessing",note:"-1 Supply. Heal every unit to full.",need:()=>S.supplies>=1,act:()=>{S.supplies-=1;S.roster.forEach(r=>r.hp=r.max);return "Your warband is healed to full.";}},
+    {label:"Ask for a prophecy",note:"+2 Favor.",act:()=>{S.favor+=2;return "\u201cThe throne is hollow, but not empty.\u201d Your soldiers whisper about it. +2 Favor.";}}]}
+];
+function choose(ci){
+  const E=EVENTS[S.event.idx],ch=E.choices[ci];
+  if(S.event.result||(ch.need&&!ch.need()))return;
+  S.event.result=ch.act();
+}
+
 // ---------- battle ----------
-function startBattle(hi){
-  const house=S.rivals[hi];
+function startBattle(house,n,kind){
   const obst=[],caches=[],used=new Set();
   const free=()=>{let x,y;do{x=2+rnd(3);y=rnd(H);}while(used.has(key(x,y)));used.add(key(x,y));return {x,y};};
   for(let i=0;i<5;i++)obst.push(free());
-  for(let i=0;i<2;i++)caches.push(free());
+  for(let i=0;i<(kind==="ambush"?2:1);i++)caches.push(free());
   const pp=[[0,2],[0,3],[1,2],[1,3],[0,1],[0,4]];
-  const units=S.roster.map((r,i)=>({id:"u"+(uid++),kind:r.kind,side:"p",hp:r.hp,max:r.max,x:pp[i][0],y:pp[i][1],moved:false,acted:false}));
-  let n=Math.min(5,2+Math.floor((house.claim-3)/3));
-  if(S.rumor){n=Math.max(1,n-1);}
+  const units=S.roster.slice(0,6).map((r,i)=>({id:"u"+(uid++),kind:r.kind,side:"p",hp:r.hp,max:r.max,x:pp[i][0],y:pp[i][1],moved:false,acted:false}));
+  const rumor=S.rumor&&kind!=="final";
+  if(rumor){n=Math.max(1,n-1);S.rumor=false;}
   const ep=[[5,3],[5,2],[6,3],[5,1],[6,1],[5,4]];
-  units.push({id:"u"+(uid++),kind:"warlord",side:"e",hp:5,max:5,x:6,y:2,moved:false,acted:false});
-  for(let i=0;i<n;i++){const k=house.mix[i];units.push({id:"u"+(uid++),kind:k,side:"e",hp:KIND[k].hp,max:KIND[k].hp,x:ep[i][0],y:ep[i][1],moved:false,acted:false});}
-  const rumorUsed=S.rumor;S.rumor=false;
-  S.battle={house:hi,units,obstacles:obst,caches,turn:1,sel:null,look:null,loot:0,kills:0,log:[],over:null};
-  blog("Battle begins against "+house.name+(rumorUsed?" (rumors thinned their ranks).":"."));
+  const fin=kind==="final";
+  units.push({id:"u"+(uid++),kind:"warlord",side:"e",hp:fin?6:5,max:fin?6:5,bonusArm:0,x:6,y:2,moved:false,acted:false});
+  for(let i=0;i<n;i++){const k=house.mix[i%house.mix.length];units.push({id:"u"+(uid++),kind:k,side:"e",hp:KIND[k].hp,max:KIND[k].hp,x:ep[i][0],y:ep[i][1],moved:false,acted:false});}
+  S.battle={house:house.name,short:house.short,trait:house.trait,kind,units,obstacles:obst,caches,turn:1,sel:null,look:null,lookTile:null,loot:0,kills:0,log:[],over:null};
+  blog("Tip: the gold crates hold Supplies for the march. Step a unit onto one to take them.");
+  if(fin)blog("The Usurper and their guard stand before the Hollow Throne. There is nowhere left to run.");
+  else blog((kind==="ambush"?"Ambush! ":"")+house.name+" blocks the lane"+(rumor?" (your rumor thinned their ranks)":"")+". Defeat their Warlord to break through.");
   S.phase="battle";
 }
 function reach(u){
@@ -150,13 +266,10 @@ function reach(u){
   }
   return out;
 }
-function targetsOf(u){
-  const r=stats(u).rng;
-  return S.battle.units.filter(v=>v.side!==u.side&&dist(u,v)<=r);
-}
+function targetsOf(u){const r=stats(u).rng;return S.battle.units.filter(v=>v.side!==u.side&&dist(u,v)<=r);}
 function attack(a,d){
   const B=S.battle,s=stats(a),ds=stats(d),rolls=[];let hits=0;
-  for(let i=0;i<s.dice;i++){const r=1+rnd(6);rolls.push(r);if(r>=s.hit)hits++;}
+  for(let i=0;i<s.dice;i++){const r=d6();rolls.push(r);if(r>=s.hit)hits++;}
   const dmg=Math.max(0,hits-ds.arm);
   d.hp-=dmg;
   blog(uname(a)+" rolls ["+rolls.join(" ")+"] needing "+s.hit+"+: "+hits+" hit"+(hits===1?"":"s")+(ds.arm?", armor "+ds.arm:"")+" = "+dmg+" damage to "+uname(d)+".");
@@ -167,75 +280,38 @@ function attack(a,d){
   }
 }
 function checkEnd(){
-  const B=S.battle;
-  if(B.over)return true;
-  if(!B.units.some(u=>u.kind==="captain"&&u.side==="p")){endGameOver();return true;}
-  const en=B.units.filter(u=>u.side==="e");
-  if(!en.some(u=>u.kind==="warlord")||en.length===0){winBattle();return true;}
+  const B=S.battle;if(B.over)return true;
+  if(!B.units.some(u=>u.kind==="captain"&&u.side==="p")){B.over="dead";S.ending={kind:"fallen"};S.phase="end";return true;}
+  if(!B.units.some(u=>u.side==="e"&&u.kind==="warlord")){winBattle();return true;}
   return false;
 }
-function afterBattle(survivors){
+function afterBattle(){
   const heal=1+S.perks.medics;
-  S.roster=survivors.map(u=>({kind:u.kind,max:u.max,hp:Math.min(u.max,u.hp+heal)}));
+  S.roster=S.battle.units.filter(u=>u.side==="p").map(u=>({kind:u.kind,max:u.max,hp:Math.min(u.max,u.hp+heal)}));
 }
-function bumpUnwatched(hi,amt){S.rivals.forEach((r,i)=>{if(i!==hi)r.claim+=amt;});}
 function winBattle(){
-  const B=S.battle,r=S.rivals[B.house];
-  B.over="win";
-  const gain=2+S.perks.spies+B.kills*S.perks.tithe+B.loot;
-  S.favor+=gain;S.claim+=2;r.claim=Math.max(0,r.claim-2);
-  bumpUnwatched(B.house,2);
-  afterBattle(B.units.filter(u=>u.side==="p"));
-  S.stats.won++;
-  S.note="Victory over "+r.name+". Their warlord is broken. You earn "+gain+" Favor and +2 Claim; "+r.name+" loses 2 Claim. The houses you ignored gained 2 each.";
-  endBattleFlow();
+  const B=S.battle;B.over="win";
+  afterBattle();S.stats.won++;
+  if(B.kind==="final"){S.supplies+=B.loot;S.ending={kind:"throne"};S.phase="end";return;}
+  const fav=3+(B.kind==="ambush"?2:0)+S.perks.spies+B.kills*S.perks.tithe;
+  const sup=B.loot;
+  S.favor+=fav;S.supplies+=sup;
+  S.note="You broke through "+B.house+"'s "+(B.kind==="ambush"?"ambush":"blockade")+". You gain "+fav+" Favor"+(sup?" and "+sup+" Supplies from the crates":"")+".";
+  S.phase="aftermath";
 }
 function retreat(){
-  const B=S.battle;if(!B||B.over||busy)return;
-  B.over="retreat";
-  const r=S.rivals[B.house];
-  S.claim=Math.max(0,S.claim-1);r.claim+=1;bumpUnwatched(B.house,2);
-  S.favor+=B.loot;
-  afterBattle(B.units.filter(u=>u.side==="p"));
-  S.stats.retreats++;
-  S.note="You pulled back. You lose 1 Claim and "+r.name+" gains 1. The houses you ignored gained 2 each."+(B.loot?" You kept "+B.loot+" Favor of salvage.":"");
-  endBattleFlow();
+  const B=S.battle;if(!B||B.over||busy||B.kind==="final")return;
+  B.over="retreat";afterBattle();S.stats.retreats++;
+  S.supplies=Math.max(0,S.supplies+B.loot-1);
+  S.note="You slip past "+B.house+" under fire. Fleeing burns fuel: -1 Supply"+(B.loot?", but you kept "+B.loot+" from the crates":"")+". No Favor is earned in retreat.";
+  S.phase="aftermath";
 }
-function endBattleFlow(){
-  S.phase="aftermath";render();
-}
-function endGameOver(){
-  S.battle.over="dead";
-  S.ending={kind:"fallen"};
-  S.phase="end";
-}
-function makeOffers(){
-  const pool=POOL.filter(o=>{
-    if(o.type==="recruit"&&S.roster.length>=MAX_ROSTER)return false;
-    if(o.type==="perk"&&S.perks[o.perk]>=MAX_PERK)return false;
-    return true;
-  });
-  const out=[];
-  while(out.length<4&&pool.length){out.push(pool.splice(rnd(pool.length),1)[0]);}
-  S.offers=out.map(o=>({...o,sold:false}));
-}
-function buy(id){
-  const o=S.offers.find(x=>x.id===id);if(!o||o.sold||S.favor<o.cost)return;
-  S.favor-=o.cost;o.sold=true;
-  if(o.type==="recruit")S.roster.push({kind:o.kind,hp:KIND[o.kind].hp,max:KIND[o.kind].hp});
-  if(o.type==="perk")S.perks[o.perk]++;
-  if(o.fx==="alliance")S.claim+=2;
-  if(o.fx==="poison"){let m=0;S.rivals.forEach((r,i)=>{if(r.claim>S.rivals[m].claim)m=i;});S.rivals[m].claim=Math.max(0,S.rivals[m].claim-2);}
-  if(o.fx==="rumor")S.rumor=true;
-  if(o.fx==="heal")S.roster.forEach(r=>r.hp=r.max);
-}
-
-// player actions
 function onTile(x,y){
   if(busy||S.phase!=="battle")return;
   const B=S.battle;if(B.over)return;
   const here=B.units.find(u=>u.x===x&&u.y===y);
   const sel=B.units.find(u=>u.id===B.sel);
+  B.lookTile=null;
   if(here){
     if(here.side==="p"){B.sel=here.id;B.look=null;}
     else if(sel&&!sel.acted&&targetsOf(sel).includes(here)){
@@ -244,61 +320,53 @@ function onTile(x,y){
     }else{B.look=here.id;}
     render();return;
   }
-  if(B.obstacles.some(o=>o.x===x&&o.y===y)){render();return;}
-  if(sel&&!sel.moved&&!sel.acted&&reach(sel).some(t=>t.x===x&&t.y===y)){
+  const ob=B.obstacles.some(o=>o.x===x&&o.y===y);
+  const canMove=sel&&!sel.moved&&!sel.acted&&reach(sel).some(t=>t.x===x&&t.y===y);
+  if(canMove){
     sel.x=x;sel.y=y;sel.moved=true;
     const ci=B.caches.findIndex(c=>c.x===x&&c.y===y);
     if(ci>=0){
       B.caches.splice(ci,1);B.loot+=2;
-      const d=1+rnd(6);
+      const d=d6();
       if(d===1){
         const spots=[[6,0],[6,5],[5,0],[5,5],[6,4],[6,1]].filter(p=>!B.units.some(u=>u.x===p[0]&&u.y===p[1]));
+        const k=B.kind==="final"?"brute":"raider";
         if(spots.length){
-          const k=S.rivals[B.house].mix[0]==="brute"?"brute":"raider";
           B.units.push({id:"u"+(uid++),kind:k,side:"e",hp:KIND[k].hp,max:KIND[k].hp,x:spots[0][0],y:spots[0][1],moved:false,acted:false});
-          blog("Salvage cache opened (+2 Favor). Rolled a 1: ALARM! A "+KIND[k].name+" arrives.");
-        }else blog("Salvage cache opened (+2 Favor). Rolled a 1, but the alarm fizzles.");
-      }else blog("Salvage cache opened (+2 Favor). Rolled a "+d+": quiet.");
+          blog("Supply crate opened: +2 Supplies. Alarm roll: 1! A "+KIND[k].name+" arrives.");
+        }else blog("Supply crate opened: +2 Supplies. Alarm roll: 1, but no one comes.");
+      }else blog("Supply crate opened: +2 Supplies. Alarm roll: "+d+", quiet.");
     }
-  }
+  }else if(ob){B.lookTile="ruin";}
+  else if(B.caches.some(c=>c.x===x&&c.y===y)){B.lookTile="cache";}
   render();
 }
-function skipUnit(){
-  const B=S.battle,u=B.units.find(v=>v.id===B.sel);
-  if(u){u.acted=true;u.moved=true;B.sel=null;}render();
-}
+function skipUnit(){const B=S.battle,u=B.units.find(v=>v.id===B.sel);if(u){u.acted=true;u.moved=true;B.sel=null;}render();}
 function enemyAct(e){
   const B=S.battle,s=stats(e);
   let tg=targetsOf(e);
   const players=B.units.filter(u=>u.side==="p");
   if(!players.length)return;
   if(!tg.length){
-    const tiles=[{x:e.x,y:e.y},...reach(e)];
-    let best=null,bs=1e9;
+    const tiles=[{x:e.x,y:e.y},...reach(e)];let best=null,bs=1e9;
     for(const t of tiles){
       const dn=Math.min(...players.map(p=>dist(t,p)));
-      let sc;
-      if(dn<=s.rng)sc=-100+(s.rng>1?(s.rng-dn):0);
-      else sc=dn;
-      sc+=Math.random()*0.01;
+      let sc=dn<=s.rng?-100+(s.rng>1?(s.rng-dn):0):dn;
+      sc+=Math.random()*.01;
       if(sc<bs){bs=sc;best=t;}
     }
     if(best&&(best.x!==e.x||best.y!==e.y)){e.x=best.x;e.y=best.y;blog(uname(e)+" advances.");}
     tg=targetsOf(e);
   }
-  if(tg.length){
-    tg.sort((a,b)=>(a.hp-b.hp)||((b.kind==="captain")-(a.kind==="captain")));
-    attack(e,tg[0]);
-  }
+  if(tg.length){tg.sort((a,b)=>(a.hp-b.hp)||((b.kind==="captain")-(a.kind==="captain")));attack(e,tg[0]);}
 }
 async function endTurn(){
   if(busy||S.phase!=="battle")return;
   const B=S.battle;if(B.over)return;
-  busy=true;B.sel=null;B.look=null;render();
-  const list=B.units.filter(u=>u.side==="e");
-  for(const e of list){
+  busy=true;B.sel=null;B.look=null;B.lookTile=null;render();
+  for(const e of B.units.filter(u=>u.side==="e")){
     if(!B.units.includes(e))continue;
-    await sleep(DELAY);
+    if(DELAY)await sleep(DELAY);
     enemyAct(e);
     if(checkEnd()){busy=false;render();return;}
     render();
@@ -308,9 +376,28 @@ async function endTurn(){
   busy=false;render();
 }
 
+// ---------- haven ----------
+function makeOffers(){
+  const pool=POOL.filter(o=>!(o.type==="recruit"&&S.roster.length>=MAX_ROSTER)&&!(o.type==="perk"&&S.perks[o.perk]>=MAX_PERK));
+  const rations=pool.find(o=>o.id==="s_rations");
+  const rest=pool.filter(o=>o!==rations),out=[rations];
+  while(out.length<4&&rest.length)out.push(rest.splice(rnd(rest.length),1)[0]);
+  S.offers=out.map(o=>({...o,sold:false}));
+}
+function buy(id){
+  const o=S.offers.find(x=>x.id===id);if(!o||o.sold||S.favor<o.cost)return;
+  if(o.type==="recruit"&&S.roster.length>=MAX_ROSTER)return;
+  S.favor-=o.cost;o.sold=true;
+  if(o.type==="recruit")S.roster.push(mk(o.kind));
+  if(o.type==="perk")S.perks[o.perk]++;
+  if(o.fx==="rations")S.supplies+=3;
+  if(o.fx==="rumor")S.rumor=true;
+  if(o.fx==="heal")S.roster.forEach(r=>r.hp=r.max);
+}
+
 // ---------- drawing ----------
 function poly(n,r,rot){let p=[];for(let i=0;i<n;i++){const a=rot+i*2*Math.PI/n;p.push((Math.cos(a)*r).toFixed(1)+","+(Math.sin(a)*r).toFixed(1));}return p.join(" ");}
-function star(r){let p=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,rr=i%2?r*0.5:r;p.push((Math.cos(a)*rr).toFixed(1)+","+(Math.sin(a)*rr).toFixed(1));}return p.join(" ");}
+function star(r){let p=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,rr=i%2?r*.5:r;p.push((Math.cos(a)*rr).toFixed(1)+","+(Math.sin(a)*rr).toFixed(1));}return p.join(" ");}
 function shape(k){
   switch(KIND[k].shape){
     case "star":return `<polygon points="${star(22)}"/>`;
@@ -322,20 +409,20 @@ function shape(k){
     default:return `<circle r="17"/>`;
   }
 }
+function crateSvg(s){return `<g transform="scale(${s})"><rect x="-15" y="-13" width="30" height="26" rx="3" fill="#4b3a12" stroke="#e0b75a" stroke-width="2.5"/><path d="M-15 -4 H15 M-5 -13 V13 M5 -13 V13" stroke="#e0b75a" stroke-width="2"/></g>`;}
+function ruinSvg(s){return `<g transform="scale(${s})"><polygon points="-20,16 -14,-14 -4,-4 6,-20 20,16" fill="#3a3f4d" stroke="#5b6275" stroke-width="2"/></g>`;}
 function unitSvg(u,B){
   const cx=u.x*C+C/2,cy=u.y*C+C/2-3,pl=u.side==="p";
   const fill=pl?"#1f6f73":"#8e2a2e",stroke=pl?"#e0b75a":"#f08c7f";
-  const dim=pl&&u.acted?0.45:1;
-  let pips="";const w=Math.min(u.max,6)*7;
-  for(let i=0;i<u.max;i++){pips+=`<rect x="${(-w/2+i*7).toFixed(1)}" y="23" width="5" height="5" fill="${i<u.hp?(pl?"#3fb0a8":"#d2493d"):"#2a2f3b"}"/>`;}
+  let pips="";const w=Math.min(u.max,7)*7;
+  for(let i=0;i<u.max;i++)pips+=`<rect x="${(-w/2+i*7).toFixed(1)}" y="23" width="5" height="5" fill="${i<u.hp?(pl?"#3fb0a8":"#d2493d"):"#2a2f3b"}"/>`;
   const ring=B.sel===u.id?`<circle r="27" fill="none" stroke="#fff" stroke-width="2.5" stroke-dasharray="5 4"/>`:"";
-  return `<g transform="translate(${cx},${cy})" opacity="${dim}" pointer-events="none">${ring}<g fill="${fill}" stroke="${stroke}" stroke-width="2.5">${shape(u.kind)}</g><text y="6" text-anchor="middle" font-size="17" font-weight="700" fill="#fff" font-family="Georgia,serif">${KIND[u.kind].ch}</text>${pips}</g>`;
+  return `<g transform="translate(${cx},${cy})" opacity="${pl&&u.acted?.45:1}" pointer-events="none">${ring}<g fill="${fill}" stroke="${stroke}" stroke-width="2.5">${shape(u.kind)}</g><text y="6" text-anchor="middle" font-size="17" font-weight="700" fill="#fff" font-family="Georgia,serif">${KIND[u.kind].ch}</text>${pips}</g>`;
 }
 function boardSvg(){
-  const B=S.battle;
-  const sel=B.units.find(u=>u.id===B.sel);
-  const mv=sel&&sel.side==="p"&&!sel.moved&&!sel.acted?reach(sel):[];
-  const tg=sel&&sel.side==="p"&&!sel.acted?targetsOf(sel):[];
+  const B=S.battle,sel=B.units.find(u=>u.id===B.sel);
+  const mv=sel&&!sel.moved&&!sel.acted?reach(sel):[];
+  const tg=sel&&!sel.acted?targetsOf(sel):[];
   const mvs=new Set(mv.map(t=>key(t.x,t.y)));
   let s=`<svg class="board" viewBox="0 0 ${W*C} ${H*C}" role="group" aria-label="Battle board">`;
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
@@ -343,163 +430,184 @@ function boardSvg(){
     const ob=B.obstacles.some(o=>o.x===x&&o.y===y);
     const ca=B.caches.some(o=>o.x===x&&o.y===y);
     const un=B.units.find(u=>u.x===x&&u.y===y);
-    const base=(x+y)%2?"#141822":"#171c27";
     let label="Empty tile";
-    if(ob)label="Ruins, blocked";else if(ca)label="Salvage cache";
+    if(ob)label="Ruins, blocked";else if(ca)label="Supply crate, step on it for 2 Supplies";
     if(un)label=uname(un)+", "+un.hp+" of "+un.max+" health"+(un.side==="p"?", yours":", enemy");
     if(mvs.has(k))label+=", can move here";
     if(un&&tg.includes(un))label+=", can attack";
     s+=`<g class="tile" role="button" tabindex="0" aria-label="${label}" data-act="tile" data-x="${x}" data-y="${y}">`;
-    s+=`<rect x="${x*C}" y="${y*C}" width="${C}" height="${C}" fill="${base}" stroke="#262c3a" stroke-width="1"/>`;
-    if(ob)s+=`<g transform="translate(${x*C+C/2},${y*C+C/2})" pointer-events="none"><polygon points="-20,16 -14,-14 -4,-4 6,-20 20,16" fill="#3a3f4d" stroke="#5b6275" stroke-width="2"/></g>`;
-    if(ca&&!un)s+=`<g transform="translate(${x*C+C/2},${y*C+C/2})" pointer-events="none"><polygon points="${poly(6,17,0)}" fill="#4b3a12" stroke="#e0b75a" stroke-width="2"/><polygon points="${poly(4,7,0)}" fill="#e0b75a"/></g>`;
+    s+=`<rect x="${x*C}" y="${y*C}" width="${C}" height="${C}" fill="${(x+y)%2?"#141822":"#171c27"}" stroke="#262c3a"/>`;
+    if(ob)s+=`<g transform="translate(${x*C+C/2},${y*C+C/2})" pointer-events="none">${ruinSvg(1)}</g>`;
+    if(ca&&!un)s+=`<g transform="translate(${x*C+C/2},${y*C+C/2})" pointer-events="none">${crateSvg(1)}</g>`;
     if(mvs.has(k))s+=`<rect x="${x*C+3}" y="${y*C+3}" width="${C-6}" height="${C-6}" rx="6" fill="rgba(63,176,168,.28)" stroke="#3fb0a8" stroke-width="2" pointer-events="none"/>`;
     if(un&&tg.includes(un))s+=`<rect x="${x*C+2}" y="${y*C+2}" width="${C-4}" height="${C-4}" rx="6" fill="rgba(210,73,61,.25)" stroke="#ff6a5c" stroke-width="3" pointer-events="none"/>`;
     s+=`</g>`;
   }
   B.units.forEach(u=>{s+=unitSvg(u,B);});
-  s+=`</svg>`;
-  return s;
+  return s+`</svg>`;
 }
-function pips(u){let h="";const pl=u.side==="p";for(let i=0;i<u.max;i++)h+=`<span class="pip ${pl?"pl":""} ${i<u.hp?"":"off"}"></span>`;return h;}
-
+function iconSvg(t,r){
+  const X=`M${-r*.45} ${-r*.45} L${r*.45} ${r*.45} M${r*.45} ${-r*.45} L${-r*.45} ${r*.45}`;
+  switch(t){
+    case "battle":return `<circle r="${r}" fill="#8e2a2e" stroke="#f08c7f" stroke-width="2.5"/><path d="${X}" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`;
+    case "ambush":return `<polygon points="0,${-r*1.1} ${r*1.05},${r*.75} ${-r*1.05},${r*.75}" fill="#4a1013" stroke="#ff6a5c" stroke-width="3" stroke-linejoin="round"/><rect x="${-r*.11}" y="${-r*.45}" width="${r*.22}" height="${r*.6}" rx="${r*.1}" fill="#fff"/><circle cy="${r*.4}" r="${r*.13}" fill="#fff"/>`;
+    case "salvage":return `<circle r="${r}" fill="#2a2433" stroke="#b9a7d6" stroke-width="2.5"/><text y="${(r*.38).toFixed(1)}" text-anchor="middle" font-size="${(r*1.1).toFixed(1)}" font-weight="700" fill="#e6dcf5" font-family="Georgia,serif">?</text>`;
+    case "haven":return `<circle r="${r}" fill="#1f6f73" stroke="#3fb0a8" stroke-width="2.5"/><path d="M${-r*.5} ${r*.4} V${-r*.05} L0 ${-r*.5} L${r*.5} ${-r*.05} V${r*.4} Z" fill="#fff"/>`;
+    case "throne":return `<circle r="${r}" fill="#2a220e" stroke="#e0b75a" stroke-width="3"/><path d="M${-r*.55} ${r*.35} L${-r*.6} ${-r*.35} L${-r*.25} ${-r*.05} L0 ${-r*.55} L${r*.25} ${-r*.05} L${r*.6} ${-r*.35} L${r*.55} ${r*.35} Z" fill="#e0b75a"/>`;
+    default:return `<circle r="${r}" fill="#3a2a2c" stroke="#9aa1b2" stroke-width="2.5"/><path d="M0 ${-r*.5} C${r*.45} ${-r*.05} ${r*.35} ${r*.5} 0 ${r*.5} C${-r*.35} ${r*.5} ${-r*.45} ${-r*.05} 0 ${-r*.5} Z" fill="#f08c4f"/>`;
+  }
+}
+function mapSvg(){
+  const MW=420,MH=250,X=c=>30+c*60,Y=nd=>22+nd.y*206;
+  const cur=curNode();
+  let lines="",nodes="";
+  S.map.forEach((col,c)=>col.forEach(nd=>{
+    nd.links.forEach(j=>{
+      const m=S.map[c+1][j];
+      const walked=S.path[c]===nd.i&&S.path[c+1]===j;
+      const open=nd===cur;
+      lines+=`<line x1="${X(c)}" y1="${Y(nd).toFixed(1)}" x2="${X(c+1)}" y2="${Y(m).toFixed(1)}" stroke="${walked?"#e0b75a":open?"#cfc3a0":"#2f3646"}" stroke-width="${walked||open?3:2}" ${open&&!walked?'stroke-dasharray="6 5"':""}/>`;
+    });
+  }));
+  S.map.forEach((col,c)=>col.forEach(nd=>{
+    const isCur=nd===cur,canGo=c===S.pos.c+1&&cur.links.includes(nd.i);
+    const op=isCur||canGo?1:(nd.done?.55:(c>S.pos.c?.7:.3));
+    const lab=NODE[nd.type].name+(nd.house!=null?", "+HOUSES[nd.house].name:"");
+    const tr=`translate(${X(c)},${Y(nd).toFixed(1)})`;
+    if(canGo)nodes+=`<g class="node" role="button" tabindex="0" aria-label="Jump to ${lab}" data-act="go" data-i="${nd.i}" transform="${tr}"><circle r="26" fill="transparent"/><circle r="23" fill="none" stroke="#e0b75a" stroke-width="3" stroke-dasharray="4 4"/>${iconSvg(nd.type,16)}</g>`;
+    else nodes+=`<g transform="${tr}" opacity="${op}" aria-hidden="true">${isCur?`<circle r="22" fill="none" stroke="#fff" stroke-width="2.5"/>`:""}${iconSvg(nd.type,isCur?17:15)}</g>`;
+  }));
+  return `<svg class="map" viewBox="0 0 ${MW} ${MH}" role="group" aria-label="Star map from Ashfall to the Hollow Throne">${lines}${nodes}</svg>`;
+}
+function legend(){
+  const it=(t,txt)=>`<span><svg width="22" height="22" viewBox="-12 -12 24 24" aria-hidden="true">${iconSvg(t,10)}</svg>${txt}</span>`;
+  return `<div class="legend">${it("battle","Blockade: a fight")}${it("ambush","Ambush: harder fight, more Favor")}${it("salvage","Wreckage: a story event")}${it("haven","Haven: heal and trade")}${it("throne","The Hollow Throne")}</div>`;
+}
 function hud(){
-  const all=[{n:"You",c:S.claim,col:"var(--gold)"},...S.rivals.map(r=>({n:r.name,c:r.claim,col:"var(--crim)"}))];
-  const max=Math.max(12,...all.map(a=>a.c));
-  return `<div class="panel hud"><div class="hudtop"><span>Round ${Math.min(S.round,ROUNDS)} of ${ROUNDS}</span><span>Favor: ${S.favor}</span><span>Warband: ${S.roster.length}</span></div>`+
-    all.map(a=>`<div class="bar"><span>${a.n}</span><div class="track"><div class="fill" style="width:${(a.c/max*100).toFixed(0)}%;background:${a.col}"></div></div><b>${a.c}</b></div>`).join("")+
-    `<div class="mute">Hold the highest Claim after round ${ROUNDS} to take the throne.</div></div>`;
+  const pct=(S.pos.c/JUMPS*100).toFixed(0);
+  return `<div class="panel"><div class="hudtop"><span>Jump <b>${S.pos.c}</b> of ${JUMPS}</span><span>Supplies <b>${S.supplies}</b></span><span>Favor <b>${S.favor}</b></span><span>Warband <b>${S.roster.length}</b></span></div>
+  <div class="trail"><i style="width:${pct}%"></i></div><div class="ends"><span>Ashfall</span><span>The Hollow Throne</span></div>
+  ${S.supplies===0&&S.phase==="map"?`<p class="warn">Out of Supplies. Your next jump will cost every unit 1 health.</p>`:""}</div>`;
 }
+function rosterTags(){
+  const ros=S.roster.map(r=>`<span class="tag">${KIND[r.kind].name} ${r.hp}/${r.max}</span>`).join("");
+  const pk=Object.entries(S.perks).filter(([k,v])=>v>0).map(([k,v])=>`<span class="tag">${PERKNAME[k]} x${v}</span>`).join("");
+  return `<div>${ros}</div>${pk?`<div>${pk}</div>`:""}${S.rumor?`<div><span class="tag">Rumor ready</span></div>`:""}`;
+}
+function travelBanner(){return S.travelNote?`<div class="panel note warn">${S.travelNote}</div>`:"";}
 
 // ---------- screens ----------
 function screenTitle(){
   return `<div class="panel">
   <h1>The Hollow Throne</h1>
-  <p class="big">The Emperor is dead and the star-lanes are burning. Three great houses want the crown. So do you.</p>
+  <p class="story">The Emperor is dead. On the first night of the war, rival houses burned your homeworld of Ashfall to the bedrock.</p>
+  <p class="story">You lead what is left of your house across the star-lanes toward the Hollow Throne, an ancient seat at the edge of the empire where a fallen house could rise again. The lanes are blockaded. Your supplies are thin. A usurper already sits on the throne.</p>
+  <p class="story big">Will you get there before your warband is gone?</p>
   <h2>How to play</h2>
-  <p><b>1. Choose a rival</b> to strike. Houses you ignore plot and gain Claim.</p>
-  <p><b>2. Win the skirmish.</b> Move and attack with your units. Kill the enemy Warlord to win at once. Salvage caches give Favor, but may trip an alarm.</p>
-  <p><b>3. Bargain.</b> Spend Favor on allies, lasting upgrades, and schemes against your rivals.</p>
-  <p><b>4. After ${ROUNDS} rounds,</b> the council votes. Have the most Claim to be crowned. If your Captain falls, your banner falls with them.</p>
-  <div class="row"><button class="primary" data-act="start">Begin the war</button></div></div>`;
+  <p><b>1. Plot your course.</b> On the star map, choose your next jump. Every jump costs 1 Supply. With no Supplies left, the jump costs every unit 1 health.</p>
+  <p><b>2. Fight through blockades.</b> Tap a unit, then a teal tile to move or a red-ringed enemy to attack. Kill the enemy Warlord to win. Gold crates on the board hold Supplies, but opening one may sound an alarm.</p>
+  <p><b>3. Choose your stops.</b> Wreckage brings story events. Havens let you heal and trade Favor for soldiers, upgrades and rations.</p>
+  <p><b>4. Take the Hollow Throne.</b> Survive ${JUMPS} jumps, then defeat the Usurper in a final battle with no retreat. If your Captain falls, your house falls with them.</p>
+  <div class="row"><button class="primary" data-act="start">Flee Ashfall</button></div></div>`;
 }
-function screenCouncil(){
-  const cards=S.rivals.map((r,i)=>{
-    const n=Math.min(5,2+Math.floor((r.claim-3)/3))-(S.rumor?1:0);
-    return `<div class="card"><h3>${r.name} <span class="mute">Claim ${r.claim}</span></h3><p class="mute">${r.trait}</p><p>Expect a Warlord and ${Math.max(1,n)} soldier${Math.max(1,n)===1?"":"s"}.</p><button class="primary" data-act="fight" data-i="${i}">Strike ${r.name}</button></div>`;
-  }).join("");
-  return hud()+`<div class="panel"><h2>Round ${S.round}: Choose your target</h2><p class="mute">Win: +2 Claim for you, -2 for them. Every house you do not fight gains 2 Claim. ${S.rumor?"Your rumor will thin their ranks.":""}</p><div class="cards">${cards}</div></div>`;
+function screenMap(){
+  const cur=curNode();
+  const opts=cur.links.map(j=>S.map[S.pos.c+1][j]).map(nd=>`<button data-act="go" data-i="${nd.i}">${NODE[nd.type].name}${nd.house!=null?" ("+HOUSES[nd.house].short+")":""}</button>`).join("");
+  return hud()+travelBanner()+`<div class="panel"><h2>${S.pos.c===0?"Ashfall burns behind you":"The star map"}</h2>
+  <p class="mute">Choose your next jump: tap a gold-ringed stop on the map, or use the buttons below it.</p>
+  ${mapSvg()}${legend()}
+  <div class="row" style="margin-top:10px">${opts}</div></div>
+  <div class="panel"><h3>Your warband</h3>${rosterTags()}</div>`;
 }
 function infoPanel(){
   const B=S.battle;
+  if(B.lookTile==="cache")return `<div><svg width="26" height="22" viewBox="-15 -13 30 26" aria-hidden="true">${crateSvg(.85)}</svg> <b>Supply crate</b></div><p class="mute">Move a unit onto it to take +2 Supplies for the march. Then a die is rolled: on a 1, the noise brings one more enemy.</p>`;
+  if(B.lookTile==="ruin")return `<p><b>Ruins.</b> <span class="mute">No one can stand here or walk through.</span></p>`;
   const u=B.units.find(v=>v.id===(B.sel||B.look));
-  if(!u)return `<p class="mute">Tap one of your units (teal and gold) to select it.</p>`;
+  if(!u)return `<p class="mute">Tap one of your units (teal and gold) to select it. Tap anything else to learn what it is.</p>`;
   const s=stats(u);
   let hint="";
-  if(u.side==="p"&&B.sel===u.id){
-    if(u.acted)hint="This unit is done for the turn.";
-    else if(!u.moved)hint="Tap a teal tile to move, or a red-ringed enemy to attack.";
-    else hint="Tap a red-ringed enemy to attack, or press Done.";
-  }
-  return `<div><b>${uname(u)}</b> ${pips(u)} <span class="mute">${u.hp}/${u.max}</span></div>
+  if(u.side==="p"&&B.sel===u.id)hint=u.acted?"This unit is done for the turn.":!u.moved?"Tap a teal tile to move, or a red-ringed enemy to attack.":"Tap a red-ringed enemy to attack, or press Done.";
+  return `<div><b>${uname(u)}</b> <span class="mute">${u.hp}/${u.max} health</span></div>
   <div><span class="tag">Move ${s.mv}</span><span class="tag">Range ${s.rng}</span><span class="tag">${s.dice} dice, hit on ${s.hit}+</span>${s.arm?`<span class="tag">Armor ${s.arm}</span>`:""}</div>
   <p class="mute">${hint}</p>`;
 }
 function screenBattle(){
-  const B=S.battle,r=S.rivals[B.house];
-  const sel=B.units.find(u=>u.id===B.sel);
-  const logs=B.log.slice(0,6).map(l=>`<li>${l}</li>`).join("");
-  return hud()+`<div class="panel"><div class="row"><h2 class="grow">${r.name}: Turn ${B.turn}</h2><span class="tag">${busy?"Enemy turn":"Your turn"}</span></div>
+  const B=S.battle,sel=B.units.find(u=>u.id===B.sel);
+  const tag=B.kind==="final"?"Final battle":B.kind==="ambush"?"Ambush":"Blockade";
+  return hud()+travelBanner()+`<div class="panel"><div class="row"><h2 class="grow">${B.house}: Turn ${B.turn}</h2><span class="tag">${tag}</span><span class="tag">${busy?"Enemy turn":"Your turn"}</span></div>
+  <p class="mute" style="margin-top:0">${B.trait} Defeat their Warlord to win.</p>
   ${boardSvg()}
+  <div class="legend"><span><svg width="24" height="20" viewBox="-15 -13 30 26" aria-hidden="true">${crateSvg(.85)}</svg>Supply crate: step on it for +2 Supplies</span><span><svg width="22" height="20" viewBox="-21 -21 42 42" aria-hidden="true">${ruinSvg(1)}</svg>Ruins: blocked</span></div>
   <div style="margin-top:8px">${infoPanel()}</div>
   <div class="row" style="margin-top:8px">
-   <button data-act="skip" ${(!sel||sel.side!=="p"||sel.acted||busy)?"disabled":""}>Done with unit</button>
+   <button data-act="skip" ${(!sel||sel.acted||busy)?"disabled":""}>Done with unit</button>
    <button class="primary" data-act="end" ${busy?"disabled":""}>End turn</button>
-   <button class="danger" data-act="retreat" ${busy?"disabled":""}>Retreat</button>
-  </div>
-  <p class="mute" style="font-size:.85rem">Gold hexagons are salvage caches (+2 Favor, but a 1 on a die roll sounds the alarm). Grey ruins block movement.</p></div>
-  <div class="panel"><h3>Battle log</h3><ol class="log" style="list-style:none;padding:0">${logs}</ol></div>`;
+   ${B.kind==="final"?"":`<button class="danger" data-act="retreat" ${busy?"disabled":""}>Retreat (-1 Supply)</button>`}
+  </div></div>
+  <div class="panel"><h3>Battle log</h3><ol class="log">${B.log.slice(0,6).map(l=>`<li>${l}</li>`).join("")}</ol></div>`;
 }
 function screenAftermath(){
-  return hud()+`<div class="panel"><h2>${S.battle.over==="win"?"Victory":"You withdrew"}</h2><p>${S.note}</p><div class="row"><button class="primary" data-act="bargain">Go to the bargaining table</button></div></div>`;
+  return hud()+`<div class="panel"><h2>${S.battle.over==="win"?"The lane is open":"You slipped away"}</h2><p>${S.note}</p><p class="mute">Survivors patch their wounds and heal ${1+S.perks.medics} health.</p>${rosterTags()}<div class="row" style="margin-top:10px"><button class="primary" data-act="map">Return to the star map</button></div></div>`;
 }
-function screenBargain(){
+function screenEvent(){
+  const E=EVENTS[S.event.idx],res=S.event.result;
+  const btns=E.choices.map((ch,i)=>{const ok=!ch.need||ch.need();return `<div class="card"><h3>${ch.label}</h3><p class="mute">${ch.note}</p><button data-act="choose" data-i="${i}" ${ok?"":"disabled"}>${ok?"Choose":"You can't do this now"}</button></div>`;}).join("");
+  return hud()+travelBanner()+`<div class="panel"><h2>${E.title}</h2><p class="story">${E.text}</p>
+  ${res?`<p class="note big">${res}</p>${rosterTags()}<div class="row" style="margin-top:10px"><button class="primary" data-act="map">Return to the star map</button></div>`:`<div class="cards">${btns}</div>`}</div>`;
+}
+function screenHaven(){
   const cards=S.offers.map(o=>{
-    const can=!o.sold&&S.favor>=o.cost;
-    return `<div class="card"><span class="cost">${o.sold?"Sold":o.cost+" Favor"}</span><h3>${o.name}</h3><p class="mute">${o.desc}</p><button data-act="buy" data-id="${o.id}" ${can?"":"disabled"}>${o.sold?"Done":(S.favor>=o.cost?"Buy":"Not enough Favor")}</button></div>`;
+    const full=o.type==="recruit"&&S.roster.length>=MAX_ROSTER;
+    const can=!o.sold&&S.favor>=o.cost&&!full;
+    return `<div class="card"><span class="cost">${o.sold?"Bought":o.cost+" Favor"}</span><h3>${o.name}</h3><p class="mute">${o.desc}</p><button data-act="buy" data-id="${o.id}" ${can?"":"disabled"}>${o.sold?"Done":full?"Warband is full":S.favor>=o.cost?"Buy":"Not enough Favor"}</button></div>`;
   }).join("");
-  const ros=S.roster.map(r=>`<span class="tag">${KIND[r.kind].name} ${r.hp}/${r.max}</span>`).join("");
-  const pk=Object.entries(S.perks).filter(([k,v])=>v>0).map(([k,v])=>`<span class="tag">${{banner:"Banner of Ash",medics:"Field Medics",spies:"Whisper Network",optics:"Longshot Optics",tithe:"Blood Tithe"}[k]} x${v}</span>`).join("");
-  return hud()+`<div class="panel"><h2>The bargaining table</h2><p class="mute">Spend your Favor wisely. Unspent Favor carries over.</p><div class="cards">${cards}</div></div>
-  <div class="panel"><h3>Your warband</h3><div>${ros}</div>${pk?`<h3 style="margin-top:8px">Upgrades</h3><div>${pk}</div>`:""}
-  <div class="row" style="margin-top:10px"><button class="primary" data-act="next">${S.round>=ROUNDS?"Face the council vote":"March to round "+(S.round+1)}</button></div></div>`;
+  return hud()+travelBanner()+`<div class="panel"><h2>A haven</h2><p class="story">A quiet station that still honors your house's name. Your warband rests and heals 2 health.</p>
+  <p class="mute">Spend Favor here. What you don't spend carries over.</p><div class="cards">${cards}</div></div>
+  <div class="panel"><h3>Your warband</h3>${rosterTags()}<div class="row" style="margin-top:10px"><button class="primary" data-act="map">Leave the haven</button></div></div>`;
 }
-function standings(){
-  const rows=[{n:"You",c:S.claim},...S.rivals.map(r=>({n:r.name,c:r.claim}))].sort((a,b)=>b.c-a.c);
-  return rows;
-}
-function screenThrone(){
-  const rows=standings();
-  const top=rows[0],second=rows[1];
-  let res,cls;
-  if(top.n==="You"&&top.c>second.c){res="The council kneels. You are crowned ruler of the Hollow Throne.";cls="win";}
-  else if(top.n==="You"){res="A deadlock. The council names you Regent, never quite Emperor. The knives stay out.";cls="win";}
-  else {res=top.n+" takes the crown. You are exiled to the outer worlds.";cls="lose";}
-  return `<div class="panel"><h1>The Council Votes</h1>
-  <h2 class="${cls}">${res}</h2>
-  <p>${rows.map(r=>`<span class="tag">${r.n}: ${r.c}</span>`).join("")}</p>
-  <p class="mute">Battles won: ${S.stats.won}. Retreats: ${S.stats.retreats}. Soldiers lost: ${S.stats.fallen}.</p>
-  <div class="row"><button class="primary" data-act="again">Play again</button></div></div>`;
-}
-function screenFallen(){
-  return `<div class="panel"><h1>Your Banner Falls</h1><h2 class="lose">Your Captain is dead and your war is over.</h2><p class="mute">Battles won: ${S.stats.won}. Retreats: ${S.stats.retreats}.</p><div class="row"><button class="primary" data-act="again">Try again</button></div></div>`;
-}
-
-function render(){
-  const app=$("#app");let h="";
-  switch(S.phase){
-    case "title":h=screenTitle();break;
-    case "council":h=screenCouncil();break;
-    case "battle":h=screenBattle();break;
-    case "aftermath":h=screenAftermath();break;
-    case "bargain":h=screenBargain();break;
-    case "end":h=S.ending&&S.ending.kind==="fallen"?screenFallen():screenThrone();break;
+function screenEnd(){
+  const k=S.ending.kind,n=S.roster.length;
+  const tally=`<p class="mute">Battles won: ${S.stats.won}. Retreats: ${S.stats.retreats}. Soldiers lost: ${S.stats.fallen+S.stats.starved}.</p>`;
+  const again=`<div class="row"><button class="primary" data-act="again">Play again</button></div>`;
+  if(k==="throne"){
+    const rank=n>=5?"A great house is reborn. Songs will be written about the march from Ashfall.":n>=3?"Your house is rebuilt, scarred but proud.":"Barely a house at all, but it lives, and the throne is yours.";
+    return `<div class="panel"><h1>The Hollow Throne is yours</h1><p class="story">The Usurper falls. Your Captain climbs the ancient steps with ${n-1} soldier${n-1===1?"":"s"} at their back and sits where emperors once sat. Ashfall is gone. This is home now.</p><h2 class="win">${rank}</h2>${tally}${again}</div>`;
   }
-  app.innerHTML=h;
+  if(k==="starved")return `<div class="panel"><h1>Lost in the dark</h1><h2 class="lose">Your supplies ran out, and your Captain did not survive the march.</h2><p class="mute">You made it ${S.pos.c} of ${JUMPS} jumps. Next time, grab the gold supply crates and stop at havens to buy rations.</p>${tally}${again}</div>`;
+  return `<div class="panel"><h1>Your banner falls</h1><h2 class="lose">Your Captain is dead, ${S.pos.c} jump${S.pos.c===1?"":"s"} from Ashfall. Your house ends here.</h2>${tally}${again}</div>`;
+}
+function render(){
+  const f={title:screenTitle,map:screenMap,battle:screenBattle,aftermath:screenAftermath,event:screenEvent,haven:screenHaven,end:screenEnd}[S.phase];
+  $("#app").innerHTML=f();
   try{window.claude?.hot?.snapshot(()=>JSON.parse(JSON.stringify(S)));}catch(e){}
 }
-
 document.addEventListener("click",e=>{
   const t=e.target.closest("[data-act]");if(!t||t.disabled)return;
   const a=t.dataset.act;
   if(a==="tile")return onTile(+t.dataset.x,+t.dataset.y);
-  if(a==="start"){S.phase="council";return render();}
-  if(a==="fight"){startBattle(+t.dataset.i);return render();}
   if(a==="skip")return skipUnit();
   if(a==="end")return endTurn();
-  if(a==="retreat")return retreat();
-  if(a==="bargain"){makeOffers();S.phase="bargain";return render();}
-  if(a==="buy"){buy(t.dataset.id);return render();}
-  if(a==="next"){
-    if(S.round>=ROUNDS){S.phase="end";S.ending={kind:"vote"};}
-    else{S.round++;S.phase="council";}
-    return render();
-  }
-  if(a==="again"){S=fresh();S.phase="council";return render();}
+  const prev=S.phase;
+  if(a==="start")S.phase="map";
+  else if(a==="go")travel(+t.dataset.i);
+  else if(a==="retreat")retreat();
+  else if(a==="map")toMap();
+  else if(a==="choose")choose(+t.dataset.i);
+  else if(a==="buy")buy(t.dataset.id);
+  else if(a==="again"){S=fresh();S.phase="map";}
+  render();
+  if(S.phase!==prev)window.scrollTo(0,0);
 });
 document.addEventListener("keydown",e=>{
-  if((e.key==="Enter"||e.key===" ")&&e.target.matches&&e.target.matches('g[data-act="tile"]')){
-    e.preventDefault();onTile(+e.target.dataset.x,+e.target.dataset.y);
-  }
+  if((e.key==="Enter"||e.key===" ")&&e.target.matches&&e.target.matches("g[data-act]")){e.preventDefault();e.target.dispatchEvent(new MouseEvent("click",{bubbles:true}));}
 });
 function boot(saved){
-  S=(saved&&saved.phase)?saved:fresh();
-  busy=false;
-  if(S.battle&&S.phase==="battle"){S.battle.sel=null;}
-  render();
-  window.__S=()=>S;
+  S=(saved&&saved.phase&&saved.map)?saved:fresh();
+  busy=false;if(S.battle)S.battle.sel=null;
+  render();window.__S=()=>S;
 }
-if(window.claude?.hot?.ready)window.claude.hot.ready(d=>boot(d&&d.phase?d:null));else boot(null);
+if(window.claude?.hot?.ready)window.claude.hot.ready(d=>boot(d));else boot(null);
 </script>
 </body>
 </html>
